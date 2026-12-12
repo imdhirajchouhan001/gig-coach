@@ -514,7 +514,7 @@ const didLyric = d => S.songs.some(s => s.recalls.some(r => r.d === d));
 const didVoice = d => !!(S.days[d] && (S.days[d].voice || S.days[d].voiceMin));
 const dayScore = d => didVoice(d) + didDrill(d) + didSongs(d);
 const dayMin = d => { const x = S.days[d] || {}, g = x.g || {}; return Math.round((x.voiceMin || (x.voice ? 30 : 0)) + (x.rzSec || 0) / 60 + S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) / 60 + [2, 3, 3, 3, 4].reduce((a, m, i) => a + (g[i] ? m : 0), 0) + 5 * S.songs.reduce((a, s) => a + s.recalls.filter(r => r.d === d).length, 0)); };
-window.vmin_ = m => { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].voiceMin = S.days[d].voiceMin === m ? 0 : m; S.days[d].voice = !!S.days[d].voiceMin; save(); render(); if (S.days[d].voiceMin) toast("Vocal class logged: " + m + " min"); };
+window.vmin_ = m => { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].voiceMin = S.days[d].voiceMin === m ? 0 : m; S.days[d].voice = !!S.days[d].voiceMin; save(); if (S.days[d].voiceMin) showScore("Vocal class · " + m + " min", null, "Next: sargam on tabla."); else render(); };
 const kept = d => dayScore(d) >= 2 || !!(S.days[d] && S.days[d].min);
 function streak() { let d = today(), n = 0; if (!kept(d)) d = addDays(d, -1); while (kept(d)) { n++; d = addDays(d, -1); } return n; }
 function gate() {
@@ -742,7 +742,7 @@ function paStop() {
   const rec = pa.rec, chunks = pa.chunks; pa = null; paLast = { id: s.id, res, url: null };
   if (rec) { rec.onstop = () => { paLast.url = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType })); render(); }; rec.stop(); }
   if (sec >= 30) { s.plays = s.plays || []; s.plays.push(res); save(); }
-  render(); toast(sec >= 30 ? "Take saved. Listen back, then rate it." : "Under 30 seconds: not counted.");
+  if (sec >= 30) { const v = [res.chord, res.key].filter(q => q !== null); showScore("Take · " + esc(s.title), v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null, "Listen back below, then rate it."); } else { render(); toast("Under 30 seconds: not counted."); }
 }
 /* ---------- office mode: lyrics only, no sound ---------- */
 function vOffice() {
@@ -766,6 +766,29 @@ function vOffice() {
 /* ---------- backup: move data between laptop and phone ---------- */
 window.bkSave = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" })); a.download = "gig-coach-backup-" + today() + ".json"; a.click(); toast("Backup file downloaded"); };
 window.bkLoad = f => { if (!f) return; const r = new FileReader(); r.onload = () => { try { const d = JSON.parse(r.result); if (!d || !Array.isArray(d.songs)) throw 0; if (!confirm("Replace all data in this browser with backup from file " + f.name + "? This cannot be undone.")) return; localStorage.setItem("gigcoach", JSON.stringify(d)); location.reload(); } catch (e) { toast("Not a Gig Coach backup file"); } }; r.readAsText(f); };
+
+/* ---------- scores ---------- */
+function dayStats(d) {
+  const r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d));
+  const av = a => { const v = a.filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null; };
+  return { m: dayMin(d), rs: av(r.map(q => q.score)), n: pl.length, ch: av(pl.map(q => q.chord)), ky: av(pl.map(q => q.key)) };
+}
+function dayPts(d) { const q = dayStats(d), part = (v, t) => v === null ? 0 : Math.min(1, v / t); return Math.round(40 * Math.min(1, q.m / 300) + 20 * part(q.rs, 70) + 20 * part(q.ch, 70) + 20 * part(q.ky, 80)); }
+function weekBars() {
+  const d = today(), days = [...Array(7)].map((_, i) => addDays(d, i - 6));
+  return `<div class="flex items-end gap-2 mt-3">${days.map(x => { const p = dayPts(x); return `<div class="flex-1 text-center"><div class="text-[13px] font-semibold ${x === d ? "text-accent" : ""}">${p || ""}</div><div class="h-[64px] flex items-end"><div class="w-full rounded ${x === d ? "bg-accent" : "bg-panel2"}" style="height:${Math.max(4, p * 0.64)}px"></div></div><div class="dim text-xs mt-1">${x === d ? "Today" : new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short" })}</div></div>`; }).join("")}</div>`;
+}
+let resCard = null;
+function showScore(title, score, note) { resCard = { title, score, note }; render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+function scoreCard() {
+  if (!resCard) return "";
+  const d = today(), now = dayPts(d), y = dayPts(addDays(d, -1)), q = dayStats(d), df = now - y;
+  return `<div class="card !border-accent"><div class="row justify-between items-start"><div><div class="dim text-[13px]">${S.name ? esc(S.name) + ", session done" : "Session done"}</div><h2 class="m-0 text-xl">${resCard.title}</h2></div><button class="btn sm" onclick="resCard=null;render()">Close</button></div>
+    <div class="row items-end mt-3 gap-8">${resCard.score === null ? "" : `<div><div class="big">${resCard.score}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">this session</div></div>`}
+      <div><div class="big text-accent">${now}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">today so far${y ? ` · yesterday ${y} <span class="${df >= 0 ? "good" : "bad"}">${df >= 0 ? "▲" : "▼"} ${Math.abs(df)}</span>` : ""}</div></div></div>
+    ${resCard.note ? `<div class="mt-2 font-semibold">${resCard.note}</div>` : ""}
+    <div class="dim text-[13px] mt-2">Today: ${fmtH(q.m)} of 5 h${q.rs !== null ? " · riyaz on note " + q.rs + "%" : ""}${q.n ? " · " + q.n + " take" + (q.n > 1 ? "s" : "") : ""}</div>${weekBars()}</div>`;
+}
 
 /* ---------- metronome ---------- */
 let metro = null;
@@ -845,7 +868,7 @@ function rzTick() {
 listeners.add(m => { if (!rz || !rz.cur || !rz.cur.sing || rz.cur.midi === null || m === null || ac.currentTime - rz.cur.t < 0.08) return; rz.tot++; if (Math.abs(m - rz.cur.midi) <= 0.25) rz.ok++; });
 function rzStop() {
   clearInterval(rz.t); { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].rzSec = (S.days[d].rzSec || 0) + Math.round((Date.now() - rz.t0) / 1000); save(); } const tot = rz.tot, sc = tot ? Math.round(rz.ok / tot * 100) : 0; rz = null; targetMidi = null; drawMeter(null);
-  if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); toast("On note " + sc + "% of the time. Streak " + streak() + " days"); }
+  if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); showScore("Riyaz", sc, sc >= 70 ? "On target. Raise tempo by 5 or pick a harder pattern." : sc >= 50 ? "Close. Same pattern again tomorrow, same tempo." : "Slow down by 10 bpm and use 1 note per beat."); }
 }
 function rzPaint() {
   const n = el("rzNotes"); if (!n) return;
@@ -890,11 +913,11 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 function render() {
   el("nav").innerHTML = [["today", "Today"], ["riyaz", "Riyaz"], ["setlist", "Songs"], ["progress", "Progress"], ["more", "More"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
   el("chips").innerHTML = `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
-  el("main").innerHTML = view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "office" ? vOffice() : vToday();
+  el("main").innerHTML = scoreCard() + (view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "office" ? vOffice() : vToday());
   if (view === "gig") gigFind();
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
-const leave = () => { if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
+const leave = () => { resCard = null; if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
 window.go = v => { leave(); view = v; openSong = null; render(); };
 window.open_ = id => { leave(); view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); };
 
@@ -916,9 +939,9 @@ function vToday() {
   const dots = [...Array(14)].map((_, i) => { const q = addDays(d, i - 13), n = dayScore(q); return `<span title="${q}: ${n} of 3, ${dayMin(q)} min" class="inline-block w-4 h-4 rounded mr-1 ${n === 3 ? "bg-good" : kept(q) ? "bg-accent" : "bg-panel2"}"></span>`; }).join("");
   return `<div class="card"><div class="row justify-between items-start"><div><div class="dim text-[13px]">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</div>
      <div class="text-2xl font-bold">${sc === 3 ? "All 3 steps done" : "Step " + (sc + 1) + " of 3"}</div><div class="dim text-[13px]">${fmtH(mins)} of 5 h practised today</div></div>
-     <div class="text-right"><div class="big text-accent">${st}</div><div class="dim text-[13px]">day streak</div></div></div>
+     <div class="text-right"><div class="big text-accent">${dayPts(d)}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">score today · ${st} day streak</div></div></div>
      <div class="bar my-2.5"><i style="width:${Math.min(100, mins / 3)}%"></i></div>
-     <div>${dots}</div><div class="dim text-xs mt-1">Last 14 days. Green = all 3 steps. Purple = 2 steps (streak kept).</div></div>
+     ${weekBars()}<div class="dim text-xs mt-1">Score per day, last 7 days. 40 points time, 20 riyaz on note, 20 chords, 20 in key.</div></div>
   <div class="card !py-1">${steps.map((q, i) => `<div class="border-b border-line last:border-0 py-3">
      <div class="row cursor-pointer" onclick="step_('${q[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${q[1] ? "bg-good text-stage" : active === q[0] ? "bg-accent text-onaccent" : "bg-panel2"}">${q[1] ? "✓" : i + 1}</span>
        <div class="flex-1"><b>${q[2]}</b><div class="dim text-[13px]">${q[3]}</div></div><span class="${q[1] ? "good" : "dim"} text-[13px]">${q[1] ? "Done" : active === q[0] ? "" : "Open"}</span></div>
@@ -929,7 +952,7 @@ function vToday() {
 const fmtH = m => m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m + " min";
 function vMore() {
   const b = (v, t, d) => `<button class="btn w-full !justify-start !py-3 mb-2 text-left" onclick="go('${v}')"><span><b>${t}</b><br><span class="dim text-[13px] font-normal">${d}</span></span></button>`;
-  return `<div class="card"><h2>More</h2>${b("guitar", "Guitar routine", "15 minutes: warm-up, chord changes, rhythm, technique. Barre help. Theory.")}${b("office", "Lyrics by heart", "For phone, away from guitar. No sound.")}${b("tools", "Tuner, metronome, slow-down player", "Small helpers.")}${b("gig", "Gig night", "Big-text song sheets on stage, request list, gig log.")}</div>`;
+  return `<div class="card"><div class="row"><span class="dim text-[13px]">Name shown on score card</span><input class="flex-1 min-w-[140px]" value="${esc(S.name || "")}" placeholder="Your name" onchange="S.name=this.value.trim();save()"></div></div><div class="card"><h2>More</h2>${b("guitar", "Guitar routine", "15 minutes: warm-up, chord changes, rhythm, technique. Barre help. Theory.")}${b("office", "Lyrics by heart", "For phone, away from guitar. No sound.")}${b("tools", "Tuner, metronome, slow-down player", "Small helpers.")}${b("gig", "Gig night", "Big-text song sheets on stage, request list, gig log.")}</div>`;
 }
 let setQ = "", setF = -1;
 const setMatch = s => (setF < 0 || status(s) === setF) && (!setQ || norm(s.title + s.from).includes(norm(setQ)));
@@ -1009,10 +1032,10 @@ function vProgress() {
   const wk = addDays(today(), -6), mins = S.sessions.filter(x => x.d >= wk).reduce((a, x) => a + x.minutes, 0);
   const dr = S.drills.slice(-14), takes = S.songs.flatMap(s => s.takes.map(t => ({ ...t, title: s.title }))).filter(t => t.inTune !== null).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 8);
   const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
-  const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d) }; });
+  const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d), p: dayPts(d) }; });
   const pc = (v, ok) => v === null ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
-  return `<div class="card"><h2>Day by day</h2><table><tr class="dim text-[13px]"><td>Date</td><td>Total</td><td>Vocal class</td><td>Riyaz</td><td>On note</td><td>Takes</td><td>Chords</td><td>In key</td></tr>
-    ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="${q.m >= 300 ? "good" : ""}">${fmtH(q.m)}</b></td><td>${q.v || "–"}${q.v ? " min" : ""}</td><td>${q.rm || "–"}${q.rm ? " min" : ""}</td><td>${pc(q.rs, 70)}</td><td>${q.n || "–"}</td><td>${pc(q.ch, 70)}</td><td>${pc(q.ky, 80)}</td></tr>`).join("")}</table>
+  return `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Score</td><td>Total</td><td>Vocal class</td><td>Riyaz</td><td>On note</td><td>Takes</td><td>Chords</td><td>In key</td></tr>
+    ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="text-accent">${q.p}</b></td><td><b class="${q.m >= 300 ? "good" : ""}">${fmtH(q.m)}</b></td><td>${q.v || "–"}${q.v ? " min" : ""}</td><td>${q.rm || "–"}${q.rm ? " min" : ""}</td><td>${pc(q.rs, 70)}</td><td>${q.n || "–"}</td><td>${pc(q.ch, 70)}</td><td>${pc(q.ky, 80)}</td></tr>`).join("")}</table>
     <div class="dim text-[13px] mt-2">Targets: 5 h a day, on note 70%, chords 70%, in key 80%. Empty days are not shown.</div></div>` + vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div>
   <div class="card"><h2>Backup · laptop to phone</h2><div class="dim text-[13px] mb-2">All data lives in this browser only. Download backup weekly. To use on phone: send file to phone, open tool there, load it.</div>
     <div class="row"><button class="btn primary" onclick="bkSave()">Download backup</button><label class="btn cursor-pointer">Load backup<input type="file" accept="application/json,.json" class="hidden" onchange="bkLoad(this.files[0])"></label></div></div><div class="card"><h2>Gig readiness</h2><div class="row items-end"><span class="big">${Math.round(n * SONG_MIN)}</span><span class="dim">of 90 minutes stage-ready</span></div>
