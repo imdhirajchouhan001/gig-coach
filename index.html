@@ -511,23 +511,42 @@ function vGoal() {
 const didDrill = d => S.drills.some(x => x.d === d), didGuitar = d => S.guitar.some(x => x.d === d);
 const didSongs = d => S.songs.some(s => s.runs.some(r => r.d === d) || s.takes.some(t => t.d === d) || (s.plays || []).some(t => t.d === d));
 const didLyric = d => S.songs.some(s => s.recalls.some(r => r.d === d));
-const didVoice = d => !!(S.days[d] && (S.days[d].voice || S.days[d].voiceMin));
-const dayScore = d => didVoice(d) + didDrill(d) + didSongs(d);
-const dayMin = d => { const x = S.days[d] || {}, g = x.g || {}; return Math.round((x.voiceMin || (x.voice ? 30 : 0)) + (x.rzSec || 0) / 60 + S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) / 60 + [2, 3, 3, 3, 4].reduce((a, m, i) => a + (g[i] ? m : 0), 0) + 5 * S.songs.reduce((a, s) => a + s.recalls.filter(r => r.d === d).length, 0)); };
-window.vmin_ = m => { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].voiceMin = S.days[d].voiceMin === m ? 0 : m; S.days[d].voice = !!S.days[d].voiceMin; save(); if (S.days[d].voiceMin) showScore("Vocal class · " + m + " min", null, "Next: sargam on tabla."); else render(); };
-const kept = d => dayScore(d) >= 2 || !!(S.days[d] && S.days[d].min);
+const BLOCKS = [
+  ["check", "Voice check", 2, "Record 1 minute. Get today's voice score."],
+  ["voice", "Warm-up and vocal class", 40, "10 min lip trills and humming, then one Jacobs Vocal Academy video. Sing along."],
+  ["riyaz", "Sargam on tabla", 30, "Tanpura on. Match harmonium note by note. Fixes tuning."],
+  ["guitar", "Guitar only, no singing", 60, "15-minute routine, then chords of today's songs. Voice rests."],
+  ["songs", "Songs: guitar and voice, recorded", 50, "Scrolling sheet, mic on, record takes."],
+  ["review", "Listen back and rate takes", 20, "Play each take. Mark lost words and late chords."],
+  ["lyric", "Lyrics by heart", 30, "Silent. Phone is fine."],
+  ["study", "Listen and study", 45, "Original tracks of your songs, and vocal lessons you only watch. No singing."]
+];
+const blockSec = (d, k) => { const x = S.days[d] || {}, t = x.t || {}; return (t[k] || 0) + (bt && bt.key === k && d === today() ? Math.round((Date.now() - bt.t0) / 1000) : 0)
+  + (k === "check" ? (S.checks || []).filter(c => c.d === d).length * 120 : k === "voice" ? (x.voiceMin || 0) * 60 : k === "riyaz" ? (x.rzSec || 0) : k === "songs" ? S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) : 0); };
+const blockDone = (d, k) => blockSec(d, k) >= BLOCKS.find(b => b[0] === k)[2] * 60;
+const dayScore = d => BLOCKS.filter(b => blockDone(d, b[0])).length;
+const dayMin = d => Math.round(BLOCKS.reduce((a, b) => a + blockSec(d, b[0]), 0) / 60);
+const kept = d => dayMin(d) >= 60 || !!(S.days[d] && S.days[d].min);
+let bt = null;
+window.bt_ = (k, dest) => {
+  const d = today(), stop = () => { S.days[d] = S.days[d] || {}; S.days[d].t = S.days[d].t || {}; const sec = Math.round((Date.now() - bt.t0) / 1000), key = bt.key; S.days[d].t[key] = (S.days[d].t[key] || 0) + sec; bt = null; save(); return [key, sec]; };
+  if (bt && (!k || bt.key === k)) { const [key, sec] = stop(), b = BLOCKS.find(q => q[0] === key), nx = BLOCKS.find(q => !blockDone(d, q[0])); showScore(b[1] + " · " + fmtH(Math.round(sec / 60)), null, nx ? "Next: " + nx[1] + "." : "All blocks done."); return; }
+  if (bt) stop();
+  bt = { key: k, t0: Date.now() }; if (dest) go(dest); else render();
+};
+setInterval(() => { if (!bt) return; const t = fmt(Math.round((Date.now() - bt.t0) / 1000)); document.querySelectorAll(".btClock").forEach(e => e.textContent = t); }, 1000);
 function streak() { let d = today(), n = 0; if (!kept(d)) d = addDays(d, -1); while (kept(d)) { n++; d = addDays(d, -1); } return n; }
 function gate() {
   const d7 = [...Array(7)].map((_, i) => addDays(today(), -i)), L = lv(), miss = [];
-  const full = d7.filter(d => dayScore(d) === 3).length;
+  const full = d7.filter(d => dayMin(d) >= 240).length;
   const bd = Math.max(0, ...S.drills.filter(x => d7.includes(x.d) && x.lvl === S.level).map(x => x.score));
   const bc = Math.max(0, ...S.guitar.filter(x => d7.includes(x.d) && x.lvl === S.level).map(x => x.count));
-  if (full < 5) miss.push(`${full}/5 full days this week`);
+  if (full < 5) miss.push(`${full}/5 days of 4 h or more this week`);
   if (bd < L.pass) miss.push(`drone score ${bd}% (need ${L.pass}%)`);
   if (bc < L.chg) miss.push(`chord changes ${bc}/min (need ${L.chg})`);
   return miss;
 }
-window.tick_ = k => { const d = today(); S.days[d] = S.days[d] || {}; S.days[d][k] = !S.days[d][k]; save(); render(); if (S.days[d][k]) toast(dayScore(d) === 3 ? "Full day. Streak " + streak() : "Ticked. " + dayScore(d) + " of 3 today"); };
+window.tick_ = k => { const d = today(); S.days[d] = S.days[d] || {}; S.days[d][k] = !S.days[d][k]; save(); render(); if (S.days[d][k]) toast("Saved. Streak " + streak()); };
 window.levelUp = () => { if (S.level < 12 && !gate().length) { S.level++; save(); render(); toast("Level " + S.level + " unlocked"); } };
 /* ---------- guitar ---------- */
 let gt = null;
@@ -767,13 +786,33 @@ function vOffice() {
 window.bkSave = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" })); a.download = "gig-coach-backup-" + today() + ".json"; a.click(); toast("Backup file downloaded"); };
 window.bkLoad = f => { if (!f) return; const r = new FileReader(); r.onload = () => { try { const d = JSON.parse(r.result); if (!d || !Array.isArray(d.songs)) throw 0; if (!confirm("Replace all data in this browser with backup from file " + f.name + "? This cannot be undone.")) return; localStorage.setItem("gigcoach", JSON.stringify(d)); location.reload(); } catch (e) { toast("Not a Gig Coach backup file"); } }; r.readAsText(f); };
 
+/* ---------- daily voice check ---------- */
+let vc = null, vcUrl = null;
+window.vcStart = async () => {
+  if (vc) return vcStop();
+  if (!micOn) { await micToggle(); if (!micOn) return; }
+  if (!drone) { await loadSounds(); droneToggle(); vc = { drone: true }; } else vc = {};
+  Object.assign(vc, { t0: Date.now(), frames: [], chunks: [] });
+  try { vc.rec = new MediaRecorder(micStream); vc.rec.ondataavailable = e => vc && vc.chunks.push(e.data); vc.rec.start(1000); } catch (e) { vc.rec = null; }
+  vc.t = setInterval(() => { const left = 60 - Math.round((Date.now() - vc.t0) / 1000), e = el("vcClock"); if (e) e.textContent = left + " s left"; if (left <= 0) vcStop(); }, 250); render();
+};
+listeners.add(m => { if (vc) vc.frames.push(m); });
+function vcStop() {
+  clearInterval(vc.t); const a = analyse(vc.frames), rec = vc.rec, chunks = vc.chunks; if (vc.drone && drone) droneToggle(); vc = null;
+  if (rec) { rec.onstop = () => { vcUrl = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType })); render(); }; rec.stop(); }
+  if (!a || a.inTune === null) { render(); toast("Not enough singing heard. Hold notes longer, closer to mic."); return; }
+  S.checks = S.checks || []; const prev = S.checks[S.checks.length - 1]; S.checks.push({ d: today(), inTune: a.inTune, lo: a.p5, hi: a.p95, brk: a.breakPct }); save();
+  showScore("Voice check", a.inTune, (a.inTune >= 70 ? "At target. " : a.inTune >= 55 ? "Getting there. " : "Tuning is today's work. Spend full 30 minutes on sargam. ") + (prev ? "Last check: " + prev.inTune + "." : "Start line was 46 (Nov 2026).") + " Target 70.");
+}
+const lastCheck = d => (S.checks || []).filter(c => c.d === d).slice(-1)[0];
+
 /* ---------- scores ---------- */
 function dayStats(d) {
   const r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d));
   const av = a => { const v = a.filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null; };
   return { m: dayMin(d), rs: av(r.map(q => q.score)), n: pl.length, ch: av(pl.map(q => q.chord)), ky: av(pl.map(q => q.key)) };
 }
-function dayPts(d) { const q = dayStats(d), part = (v, t) => v === null ? 0 : Math.min(1, v / t); return Math.round(40 * Math.min(1, q.m / 300) + 20 * part(q.rs, 70) + 20 * part(q.ch, 70) + 20 * part(q.ky, 80)); }
+function dayPts(d) { const q = dayStats(d), c = lastCheck(d), part = (v, t) => v === null || v === undefined ? 0 : Math.min(1, v / t); return Math.round(40 * Math.min(1, q.m / 300) + 30 * part(c ? c.inTune : null, 70) + 10 * part(q.rs, 70) + 10 * part(q.ch, 70) + 10 * part(q.ky, 80)); }
 function weekBars() {
   const d = today(), days = [...Array(7)].map((_, i) => addDays(d, i - 6));
   return `<div class="flex items-end gap-2 mt-3">${days.map(x => { const p = dayPts(x); return `<div class="flex-1 text-center"><div class="text-[13px] font-semibold ${x === d ? "text-accent" : ""}">${p || ""}</div><div class="h-[64px] flex items-end"><div class="w-full rounded ${x === d ? "bg-accent" : "bg-panel2"}" style="height:${Math.max(4, p * 0.64)}px"></div></div><div class="dim text-xs mt-1">${x === d ? "Today" : new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short" })}</div></div>`; }).join("")}</div>`;
@@ -912,43 +951,41 @@ const el = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function render() {
   el("nav").innerHTML = [["today", "Today"], ["riyaz", "Riyaz"], ["setlist", "Songs"], ["progress", "Progress"], ["more", "More"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
-  el("chips").innerHTML = `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
+  el("chips").innerHTML = (bt ? `<span class="chip !bg-accent !text-onaccent" onclick="bt_()" title="Stop timer">■ ${BLOCKS.find(b => b[0] === bt.key)[1]} <b class="btClock !text-onaccent">0:00</b></span>` : "") + `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
   el("main").innerHTML = scoreCard() + (view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "office" ? vOffice() : vToday());
   if (view === "gig") gigFind();
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
-const leave = () => { resCard = null; if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
+const leave = () => { resCard = null; if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
 window.go = v => { leave(); view = v; openSong = null; render(); };
 window.open_ = id => { leave(); view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); };
 
 let openStep = null;
 window.step_ = k => { openStep = openStep === k ? null : k; render(); };
 function vToday() {
-  const d = today(), st = streak(), sc = dayScore(d), miss = gate(), songs = nextSongs(3), x = S.days[d] || {}, mins = dayMin(d);
-  const rzT = S.drills.filter(q => q.d === d && q.kind === "riyaz").slice(-1)[0], takes = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), nosheet = !S.songs.some(s => s.sheet.trim());
-  const steps = [
-    ["voice", didVoice(d), "Vocal class · 60 min", "Jacobs Vocal Academy on YouTube. Do this first, away from this tool.",
-      `<div class="row"><a class="btn" href="${YT("Jacobs Vocal Academy")}" target="_blank">Open Jacobs Vocal Academy</a><span class="dim text-[13px]">Done? Log time:</span>${[30, 60, 90].map(m => `<button class="btn sm ${x.voiceMin === m ? "primary" : ""}" onclick="vmin_(${m})">${m} min</button>`).join("")}</div>`],
-    ["riyaz", didDrill(d), "Sargam on tabla · 45 min", "Tanpura on. Harmonium plays pattern over tabla. You sing.",
-      `<div class="row"><button class="btn primary" onclick="go('riyaz')">Open Riyaz</button><span>${Math.round((x.rzSec || 0) / 60)} min today${rzT ? ` · <b class="${rzT.score >= 70 ? "good" : "warn"}">${rzT.score}%</b> on note` : ""}</span></div>`],
-    ["songs", didSongs(d), "Songs with guitar · 2.5 hours", "Pick song. Sheet scrolls. Mic on, record take, see result.",
-      `${nosheet ? `<div class="warn mb-2">No song has lyrics and chords yet. Open a song and paste its sheet first.</div>` : ""}<div class="row">${songs.map(s => `<button class="btn" onclick="open_('${s.id}')">${esc(s.title)} ${s.sheet.trim() ? pill(s) : '<span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button></div>
-       <div class="mt-2">${takes.length} take${takes.length === 1 ? "" : "s"} recorded today.</div>`]
-  ];
-  const active = openStep || (steps.find(q => !q[1]) || [null])[0];
-  const dots = [...Array(14)].map((_, i) => { const q = addDays(d, i - 13), n = dayScore(q); return `<span title="${q}: ${n} of 3, ${dayMin(q)} min" class="inline-block w-4 h-4 rounded mr-1 ${n === 3 ? "bg-good" : kept(q) ? "bg-accent" : "bg-panel2"}"></span>`; }).join("");
+  const d = today(), st = streak(), L = lv(), songs = nextSongs(3), mins = dayMin(d), ck = lastCheck(d), nosheet = !S.songs.some(q => q.sheet.trim());
+  const next = BLOCKS.find(b => !blockDone(d, b[0]));
+  const act = {
+    check: () => `<button class="btn primary" onclick="vcStart()">${vc ? "■ Stop" : ck ? "Record again" : "● Record 1 minute"}</button>${vc ? `<b id="vcClock">60 s left</b><span class="dim text-[13px]">Sing now: Sa Re Ga Ma Pa, slow, or one line of a song.</span>` : ck ? `<span>Today: <b class="${ck.inTune >= 70 ? "good" : "warn"}">${ck.inTune}</b>/100</span>${vcUrl ? `<audio controls src="${vcUrl}" class="h-9"></audio>` : ""}` : `<span class="dim text-[13px]">Tanpura starts by itself. Headphones in.</span>`}`,
+    voice: () => `${tbtn("voice")}<a class="btn sm" href="${YT("Jacobs Vocal Academy vocal warm up")}" target="_blank">Warm-up video</a><a class="btn sm" href="${YT("Jacobs Vocal Academy " + L.voice[0])}" target="_blank">Lesson: ${esc(L.voice[0])}</a>`,
+    riyaz: () => `<button class="btn primary" onclick="go('riyaz')">Open Riyaz</button><span class="dim text-[13px]">Time counts by itself while riyaz runs.</span>`,
+    guitar: () => tbtn("guitar", "guitar"),
+    songs: () => `${nosheet ? `<span class="warn">No song has a sheet yet. Open one and paste it.</span>` : ""}${songs.map(q => `<button class="btn" onclick="open_('${q.id}')">${esc(q.title)}${q.sheet.trim() ? "" : ' <span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button>`,
+    review: () => tbtn("review", "setlist"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
+  };
   return `<div class="card"><div class="row justify-between items-start"><div><div class="dim text-[13px]">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</div>
-     <div class="text-2xl font-bold">${sc === 3 ? "All 3 steps done" : "Step " + (sc + 1) + " of 3"}</div><div class="dim text-[13px]">${fmtH(mins)} of 5 h practised today</div></div>
-     <div class="text-right"><div class="big text-accent">${dayPts(d)}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">score today · ${st} day streak</div></div></div>
+     <div class="text-2xl font-bold">${fmtH(mins)} <span class="dim text-base font-normal">of 5 h</span></div><div class="dim text-[13px]">${dayScore(d)} of ${BLOCKS.length} blocks done · ${st} day streak</div></div>
+     <div class="text-right"><div class="big text-accent">${dayPts(d)}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">score today</div></div></div>
      <div class="bar my-2.5"><i style="width:${Math.min(100, mins / 3)}%"></i></div>
-     ${weekBars()}<div class="dim text-xs mt-1">Score per day, last 7 days. 40 points time, 20 riyaz on note, 20 chords, 20 in key.</div></div>
-  <div class="card !py-1">${steps.map((q, i) => `<div class="border-b border-line last:border-0 py-3">
-     <div class="row cursor-pointer" onclick="step_('${q[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${q[1] ? "bg-good text-stage" : active === q[0] ? "bg-accent text-onaccent" : "bg-panel2"}">${q[1] ? "✓" : i + 1}</span>
-       <div class="flex-1"><b>${q[2]}</b><div class="dim text-[13px]">${q[3]}</div></div><span class="${q[1] ? "good" : "dim"} text-[13px]">${q[1] ? "Done" : active === q[0] ? "" : "Open"}</span></div>
-     ${active === q[0] ? `<div class="mt-3 sm:ml-9">${q[4]}</div>` : ""}</div>`).join("")}</div>
-  <div class="card"><b>Rest of 5 hours</b><div class="dim text-[13px]">Guitar routine 15 min before songs. Lyrics by heart 30 min, on phone, any time. Silent break 10 min after each 45 min of singing. Hoarse or sore throat: stop singing for the day.</div>
-     <div class="row mt-2"><button class="btn sm" onclick="go('guitar')">Guitar routine</button><button class="btn sm" onclick="go('office')">Lyrics by heart</button>${sc < 2 ? `<button class="btn sm" onclick="tick_('min')">${x.min ? "Bad day saved ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !miss.length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</div></div>`;
+     ${weekBars()}</div>
+  <div class="card !py-1">${BLOCKS.map((b, i) => { const sec = blockSec(d, b[0]), done = sec >= b[2] * 60, on = next && next[0] === b[0], open = openStep ? openStep === b[0] : on, run = bt && bt.key === b[0];
+    return `<div class="border-b border-line last:border-0 py-3"><div class="row cursor-pointer" onclick="step_('${b[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${done ? "bg-good text-stage" : on ? "bg-accent text-onaccent" : "bg-panel2"}">${done ? "✓" : i + 1}</span>
+       <div class="flex-1"><b>${b[1]}</b>${open ? `<div class="dim text-[13px]">${b[3]}</div>` : ""}</div><span class="text-[13px] ${done ? "good" : run ? "text-accent font-semibold" : "dim"}">${run ? '<span class="btClock">0:00</span> / ' : Math.floor(sec / 60) + " / "}${b[2]} min</span></div>
+     ${open ? `<div class="row mt-3 sm:ml-9">${act[b[0]]()}</div>` : ""}</div>`; }).join("")}</div>
+  <div class="card"><b>Rules of this day</b><div class="dim text-[13px]">Order is fixed. Singing blocks add up to 2 hours; rest is guitar, ears and memory, so voice survives 5 hours. Break 10 min after each singing block. Hoarse or sore: skip singing blocks, do silent ones. One rest day a week.</div>
+    <div class="row mt-2"><span class="dim text-[13px]">My start cue:</span><input class="flex-1 min-w-[200px]" placeholder="When I finish dinner, I open Gig Coach and press Record" value="${esc(S.plan || "")}" onchange="S.plan=this.value.trim();save()">${mins < 60 ? `<button class="btn sm" onclick="tick_('min')">${(S.days[d] || {}).min ? "Bad day saved ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !gate().length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</div></div>`;
 }
+const tbtn = (k, dest) => bt && bt.key === k ? `<button class="btn primary" onclick="bt_('${k}')">■ Stop timer · <span class="btClock">0:00</span></button>` : `<button class="btn primary" onclick="bt_('${k}'${dest ? ",'" + dest + "'" : ""})">▶ Start timer${dest ? " and open" : ""}</button>`;
 const fmtH = m => m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m + " min";
 function vMore() {
   const b = (v, t, d) => `<button class="btn w-full !justify-start !py-3 mb-2 text-left" onclick="go('${v}')"><span><b>${t}</b><br><span class="dim text-[13px] font-normal">${d}</span></span></button>`;
@@ -1032,11 +1069,11 @@ function vProgress() {
   const wk = addDays(today(), -6), mins = S.sessions.filter(x => x.d >= wk).reduce((a, x) => a + x.minutes, 0);
   const dr = S.drills.slice(-14), takes = S.songs.flatMap(s => s.takes.map(t => ({ ...t, title: s.title }))).filter(t => t.inTune !== null).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 8);
   const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
-  const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d), p: dayPts(d) }; });
+  const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d), p: dayPts(d), vc: (lastCheck(d) || {}).inTune ?? null }; });
   const pc = (v, ok) => v === null ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
-  return `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Score</td><td>Total</td><td>Vocal class</td><td>Riyaz</td><td>On note</td><td>Takes</td><td>Chords</td><td>In key</td></tr>
-    ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="text-accent">${q.p}</b></td><td><b class="${q.m >= 300 ? "good" : ""}">${fmtH(q.m)}</b></td><td>${q.v || "–"}${q.v ? " min" : ""}</td><td>${q.rm || "–"}${q.rm ? " min" : ""}</td><td>${pc(q.rs, 70)}</td><td>${q.n || "–"}</td><td>${pc(q.ch, 70)}</td><td>${pc(q.ky, 80)}</td></tr>`).join("")}</table>
-    <div class="dim text-[13px] mt-2">Targets: 5 h a day, on note 70%, chords 70%, in key 80%. Empty days are not shown.</div></div>` + vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div>
+  return `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Score</td><td>Total</td><td>Voice check</td><td>Riyaz</td><td>On note</td><td>Takes</td><td>Chords</td><td>In key</td></tr>
+    ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="text-accent">${q.p}</b></td><td><b class="${q.m >= 300 ? "good" : ""}">${fmtH(q.m)}</b></td><td>${pc(q.vc, 70)}</td><td>${q.rm || "–"}${q.rm ? " min" : ""}</td><td>${pc(q.rs, 70)}</td><td>${q.n || "–"}</td><td>${pc(q.ch, 70)}</td><td>${pc(q.ky, 80)}</td></tr>`).join("")}</table>
+    <div class="dim text-[13px] mt-2">Targets: 5 h a day, voice check 70 (start 46), riyaz on note 70%, chords 70%, in key 80%. Empty days are not shown.</div></div>` + vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div>
   <div class="card"><h2>Backup · laptop to phone</h2><div class="dim text-[13px] mb-2">All data lives in this browser only. Download backup weekly. To use on phone: send file to phone, open tool there, load it.</div>
     <div class="row"><button class="btn primary" onclick="bkSave()">Download backup</button><label class="btn cursor-pointer">Load backup<input type="file" accept="application/json,.json" class="hidden" onchange="bkLoad(this.files[0])"></label></div></div><div class="card"><h2>Gig readiness</h2><div class="row items-end"><span class="big">${Math.round(n * SONG_MIN)}</span><span class="dim">of 90 minutes stage-ready</span></div>
     <div class="bar my-2.5"><i style="width:${Math.min(100, n / GOAL * 100)}%"></i></div><div class="${v[0]}">${v[1]}</div>
