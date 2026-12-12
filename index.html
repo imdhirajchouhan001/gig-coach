@@ -99,7 +99,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
       <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
       <div class="dim text-xs mt-1.5">Green band = power zone F♯3–B3. Red band = break zone C4–E4. Purple line = note to sing. Use headphones with tanpura and harmonium.</div>
     </div>
-    <div class="dim text-xs px-1">Sounds: soundfont-player (MIT) with FluidR3 GM samples. Harmonium = reed organ. Tabla = recorded strokes by mmiron on Freesound (CC0). Tanpura = sitar plucks in Pa Sa Sa Sa.</div>
+    <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples.</div>
   </aside>
 </div>
 <script>
@@ -220,7 +220,7 @@ function nextSongs(k) {
 function detectPitch(buf, sr) {
   const N = buf.length, half = N >> 1;
   let rms = 0; for (let i = 0; i < N; i++) rms += buf[i] * buf[i];
-  if (Math.sqrt(rms / N) < 0.012) return null;
+  if (Math.sqrt(rms / N) < 0.006) return null;
   const tauMin = Math.floor(sr / 700), tauMax = Math.min(half - 1, Math.floor(sr / 70));
   const d = new Float32Array(tauMax + 2); let run = 0, best = -1;
   for (let tau = 1; tau <= tauMax + 1; tau++) {
@@ -242,7 +242,7 @@ const sa = () => (S && S.rz && S.rz.sa) || 47;
 const midiSwar = m => SWAR[(((m - sa()) % 12) + 12) % 12];
 
 let ac = null, analyser = null, micOn = false, buf = null, timer = null, capture = null, drone = null;
-let micStream = null, targetMidi = null, analyser2 = null, buf2 = null;
+let micErr = false, micStream = null, targetMidi = null, analyser2 = null, buf2 = null;
 const hist = []; // recent midi values (or null)
 const listeners = new Set();
 async function micToggle() {
@@ -256,7 +256,7 @@ async function micToggle() {
     buf = new Float32Array(analyser.fftSize);
     micOn = true; el("micBtn").textContent = "Mic off";
     timer = setInterval(tick, 40);
-  } catch (e) { el("swar").innerHTML = '<span class="bad">Mic blocked. Allow microphone for localhost.</span>'; }
+  micErr = false; } catch (e) { micErr = true; el("swar").innerHTML = '<span class="bad">Microphone is blocked.</span>'; }
 }
 function tick() {
   analyser.getFloatTimeDomainData(buf);
@@ -299,13 +299,17 @@ function drawMeter(m) {
 }
 /* ---------- sounds: soundfont-player (MIT), FluidR3_GM samples ---------- */
 const SF = { harm: null, tan: null, p: null, inst: {} };
-async function loadInst(n) { if (n === "reed_organ" || SF.inst[n] || !window.Soundfont) return; try { SF.inst[n] = await Soundfont.instrument(ac, n, { soundfont: "FluidR3_GM" }); } catch (e) {} }
+async function loadInst(n) { if (n === "reed_organ" || SF.inst[n] || !window.Soundfont) return; try { SF.inst[n] = await Soundfont.instrument(ac, n, { soundfont: "MusyngKite" }); } catch (e) {} }
 function loadSounds() {
   ac = ac || new AudioContext(); ac.resume();
-  if (!SF.p) SF.p = (window.Soundfont ? Promise.all(["reed_organ", "sitar"].map(n => Soundfont.instrument(ac, n, { soundfont: "FluidR3_GM" }))) : Promise.reject(new Error("no library")))
+  if (!SF.p) SF.p = (window.Soundfont ? Promise.all(["reed_organ", "sitar"].map(n => Soundfont.instrument(ac, n, { soundfont: "MusyngKite" }))) : Promise.reject(new Error("no library")))
     .then(r => { SF.harm = r[0]; SF.tan = r[1]; }).catch(() => { SF.fail = true; });
-  return SF.p;
+  return Promise.all([SF.p, loadSamples()]);
 }
+const SMP = { harm: {}, tan: null, p: null }, HN = [36, 39, 41, 43, 44, 48, 49, 51, 52, 53, 55, 56, 60, 61, 63, 65, 67, 68, 72, 73];
+const getBuf = async u => { try { const r = await fetch(u); if (!r.ok) throw 0; return await ac.decodeAudioData(await r.arrayBuffer()); } catch (e) { return null; } };
+function loadSamples() { return SMP.p || (SMP.p = Promise.all([...HN.map(m => getBuf("snd/harm/" + m + ".mp3").then(b => { if (b) SMP.harm[m] = b; })), getBuf("snd/tanpura.wav").then(b => { SMP.tan = b; })])); }
+function harmBuf(midi) { const k = Object.keys(SMP.harm); if (!k.length) return null; const m = k.map(Number).reduce((a, b) => Math.abs(b - midi) < Math.abs(a - midi) ? b : a); return { m, buf: SMP.harm[m] }; }
 function synth(midi, t0, dur, pluck) {
   const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
   o.type = "sawtooth"; o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12); lp.type = "lowpass"; lp.frequency.value = 1400;
@@ -314,8 +318,13 @@ function synth(midi, t0, dur, pluck) {
   o.connect(lp); lp.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + dur + 0.05); return o;
 }
 function playNote(midi, dur, delay = 0, inst) {
-  const t0 = ac.currentTime + delay, nodes = [], I = (inst && SF.inst[inst]) || SF.harm;
-  if (I) for (let t = 0; t < dur; t += 2.4) nodes.push(I.play(midi, t0 + t, { duration: Math.min(3, dur - t + 0.25), gain: 1.6, attack: 0.05, release: 0.3 }));
+  const t0 = ac.currentTime + delay, nodes = [], I = (inst && SF.inst[inst]) || SF.harm, hb = (!inst || inst === "reed_organ") && harmBuf(midi);
+  if (hb) {
+    const src = ac.createBufferSource(), g = ac.createGain(), rate = Math.pow(2, (midi - hb.m) / 12); src.buffer = hb.buf; src.playbackRate.value = rate;
+    if (dur * rate > 5) { src.loop = true; src.loopStart = 1.5; src.loopEnd = 4.5; }
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.9, t0 + 0.04); g.gain.setValueAtTime(0.9, t0 + Math.max(0.05, dur - 0.06)); g.gain.linearRampToValueAtTime(0, t0 + dur + 0.08);
+    src.connect(g); g.connect(ac.destination); src.start(t0); src.stop(t0 + dur + 0.12); nodes.push(src);
+  } else if (I) for (let t = 0; t < dur; t += 2.4) nodes.push(I.play(midi, t0 + t, { duration: Math.min(3, dur - t + 0.25), gain: 1.6, attack: 0.05, release: 0.3 }));
   else nodes.push(synth(midi, t0, dur, false));
   return { stop: () => nodes.forEach(n => { try { n.stop(); } catch (e) {} }) };
 }
@@ -323,7 +332,9 @@ function droneToggle() {
   if (drone) { clearInterval(drone.t); drone.nodes.forEach(n => { try { n.stop(); } catch (e) {} }); drone = null; el("droneBtn").textContent = "Tanpura"; el("droneBtn").classList.remove("primary"); return; }
   drone = { nodes: [], t: 0 }; el("droneBtn").textContent = "Tanpura off"; el("droneBtn").classList.add("primary");
   loadSounds().then(() => {
-    if (!drone) return; const seq = [sa() + ({ Pa: 7, Ma: 5, Ni: 11 }[S.rz.first] || 7), sa() + 12, sa() + 12, sa()]; let i = 0;
+    if (!drone) return;
+    if (SMP.tan && (S.rz.first || "Pa") === "Pa") { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = SMP.tan; src.loop = true; src.playbackRate.value = Math.pow(2, (sa() - 12 - 39.66) / 12); g.gain.value = 0.8; src.connect(g); g.connect(ac.destination); src.start(); drone.nodes.push(src); return; }
+    const seq = [sa() + ({ Pa: 7, Ma: 5, Ni: 11 }[S.rz.first] || 7), sa() + 12, sa() + 12, sa()]; let i = 0;
     const pluck = () => { if (!drone) return; const m = seq[i++ % 4]; drone.nodes.push(SF.tan ? SF.tan.play(m, ac.currentTime, { gain: 0.9, duration: 3 }) : synth(m, ac.currentTime, 2.6, true)); if (drone.nodes.length > 8) drone.nodes.shift(); };
     pluck(); drone.t = setInterval(pluck, 1100);
   });
@@ -512,14 +523,14 @@ const didDrill = d => S.drills.some(x => x.d === d), didGuitar = d => S.guitar.s
 const didSongs = d => S.songs.some(s => s.runs.some(r => r.d === d) || s.takes.some(t => t.d === d) || (s.plays || []).some(t => t.d === d));
 const didLyric = d => S.songs.some(s => s.recalls.some(r => r.d === d));
 const BLOCKS = [
-  ["check", "Voice check", 2, "Record 1 minute. Get today's voice score."],
-  ["voice", "Warm-up and vocal class", 40, "10 min lip trills and humming, then one Jacobs Vocal Academy video. Sing along."],
-  ["riyaz", "Sargam on tabla", 30, "Tanpura on. Match harmonium note by note. Fixes tuning."],
-  ["guitar", "Guitar only, no singing", 60, "15-minute routine, then chords of today's songs. Voice rests."],
-  ["songs", "Songs: guitar and voice, recorded", 50, "Scrolling sheet, mic on, record takes."],
-  ["review", "Listen back and rate takes", 20, "Play each take. Mark lost words and late chords."],
-  ["lyric", "Lyrics by heart", 30, "Silent. Phone is fine."],
-  ["study", "Listen and study", 45, "Original tracks of your songs, and vocal lessons you only watch. No singing."]
+  ["check", "Voice test", 2, "Sing for 1 minute. Get today's voice score."],
+  ["voice", "Warm up, then sing with one lesson video", 40, "10 minutes of humming and lip buzzing. Then one Jacobs Vocal Academy video; sing along with it."],
+  ["riyaz", "Sa Re Ga with tabla", 30, "Harmonium plays a note, you sing same note. This fixes wrong notes."],
+  ["guitar", "Guitar only, no singing", 60, "Finger practice, then chords of today's songs. Voice rests."],
+  ["songs", "Sing songs with guitar", 50, "Open a song. Words and chords move up by themselves. Press record, play and sing."],
+  ["review", "Listen to your recordings", 20, "Play what you recorded today. Mark each one: clean, or had mistakes."],
+  ["lyric", "Learn song words by heart", 30, "No sound needed. Works on phone."],
+  ["study", "Listen to the original songs", 45, "Play originals of songs you are learning. Only listen. No singing."]
 ];
 const blockSec = (d, k) => { const x = S.days[d] || {}, t = x.t || {}; return (t[k] || 0) + (bt && bt.key === k && d === today() ? Math.round((Date.now() - bt.t0) / 1000) : 0)
   + (k === "check" ? (S.checks || []).filter(c => c.d === d).length * 120 : k === "voice" ? (x.voiceMin || 0) * 60 : k === "riyaz" ? (x.rzSec || 0) : k === "songs" ? S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) : 0); };
@@ -530,7 +541,7 @@ const kept = d => dayMin(d) >= 60 || !!(S.days[d] && S.days[d].min);
 let bt = null;
 window.bt_ = (k, dest) => {
   const d = today(), stop = () => { S.days[d] = S.days[d] || {}; S.days[d].t = S.days[d].t || {}; const sec = Math.round((Date.now() - bt.t0) / 1000), key = bt.key; S.days[d].t[key] = (S.days[d].t[key] || 0) + sec; bt = null; save(); return [key, sec]; };
-  if (bt && (!k || bt.key === k)) { const [key, sec] = stop(), b = BLOCKS.find(q => q[0] === key), nx = BLOCKS.find(q => !blockDone(d, q[0])); showScore(b[1] + " · " + fmtH(Math.round(sec / 60)), null, nx ? "Next: " + nx[1] + "." : "All blocks done."); return; }
+  if (bt && (!k || bt.key === k)) { const [key, sec] = stop(), b = BLOCKS.find(q => q[0] === key), nx = BLOCKS.find(q => !blockDone(d, q[0])); showScore(b[1] + " · " + fmtH(Math.round(sec / 60)), null, nx ? "Next: " + nx[1] + "." : "All steps done."); return; }
   if (bt) stop();
   bt = { key: k, t0: Date.now() }; if (dest) go(dest); else render();
 };
@@ -750,35 +761,35 @@ function paTick() {
   const box = el("paSheet"); if (box) box.scrollTop += pa_speed * 0.5;
   const b = el("paLive"); if (!b) return;
   const fr = pa.frames, inKey = fr.length ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null;
-  b.innerHTML = `<span><span class="dim text-xs">TIME</span><br><b class="text-xl">${fmt(Math.floor((Date.now() - pa.t0) / 1000))}</b></span><span><span class="dim text-xs">CHORD HEARD</span><br><b class="text-xl">${esc(pa.heard)}</b></span>
-    <span><span class="dim text-xs">CHORDS FROM SHEET</span><br><b class="text-xl ${pa.cf < 10 ? "" : pa.ch / pa.cf >= 0.7 ? "good" : "warn"}">${pa.cf < 10 ? "–" : Math.round(pa.ch / pa.cf * 100) + "%"}</b></span>
-    <span><span class="dim text-xs">NOTES IN KEY</span><br><b class="text-xl ${inKey === null ? "" : inKey >= 80 ? "good" : "warn"}">${inKey === null ? "–" : inKey + "%"}</b></span>`;
+  b.innerHTML = `<span><span class="dim text-xs">TIME</span><br><b class="text-xl">${fmt(Math.floor((Date.now() - pa.t0) / 1000))}</b></span><span><span class="dim text-xs">CHORD I HEAR</span><br><b class="text-xl">${esc(pa.heard)}</b></span>
+    <span><span class="dim text-xs">RIGHT CHORDS</span><br><b class="text-xl ${pa.cf < 10 ? "" : pa.ch / pa.cf >= 0.7 ? "good" : "warn"}">${pa.cf < 10 ? "–" : Math.round(pa.ch / pa.cf * 100) + "%"}</b></span>
+    <span><span class="dim text-xs">RIGHT NOTES</span><br><b class="text-xl ${inKey === null ? "" : inKey >= 80 ? "good" : "warn"}">${inKey === null ? "–" : inKey + "%"}</b></span>`;
 }
 listeners.add(m => { if (pa && m !== null) pa.frames.push(m); });
 function paStop() {
   clearInterval(pa.t); const s = cur(), sec = Math.round((Date.now() - pa.t0) / 1000), fr = pa.frames;
-  const res = { d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: fr.length >= 50 ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null };
+  const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: fr.length >= 50 ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null };
   const rec = pa.rec, chunks = pa.chunks; pa = null; paLast = { id: s.id, res, url: null };
-  if (rec) { rec.onstop = () => { paLast.url = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType })); render(); }; rec.stop(); }
+  if (rec) { rec.onstop = () => { const b = new Blob(chunks, { type: rec.mimeType }); paLast.url = URL.createObjectURL(b); if (sec >= 30) recPut(res.k, b); render(); }; rec.stop(); }
   if (sec >= 30) { s.plays = s.plays || []; s.plays.push(res); save(); }
-  if (sec >= 30) { const v = [res.chord, res.key].filter(q => q !== null); showScore("Take · " + esc(s.title), v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null, "Listen back below, then rate it."); } else { render(); toast("Under 30 seconds: not counted."); }
+  if (sec >= 30) { const v = [res.chord, res.key].filter(q => q !== null); showScore("Recording · " + esc(s.title), v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null, "Listen to it below, then mark it."); } else { render(); toast("Under 30 seconds: not counted."); }
 }
 /* ---------- office mode: lyrics only, no sound ---------- */
 function vOffice() {
   const t = today(), has = S.songs.filter(x => lyr(x).trim()), s = openSong && cur();
   if (s) {
-    const L = lyr(s), lvn = ["Full text", "First letters", "First word", "Blind"];
+    const L = lyr(s), lvn = ["All words", "First letters only", "First word only", "Nothing shown"];
     return `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="openSong=null;render()">← Lyric list</button>${pill(s)}</div><h2 class="text-[22px] mt-2.5">${esc(s.title)}</h2>
       <div class="row my-2">${lvn.map((l, i) => `<button class="btn sm ${ld.level === i ? "primary" : ""}" onclick="ld.level=${i};ld.reveal=false;render()">${l}</button>`).join("")}</div>
       <div class="drill !max-h-none !text-[17px]">${esc(ld.reveal ? L : mask(L, ld.level))}</div>
       <div class="row mt-3"><button class="btn" onclick="ld.reveal=!ld.reveal;render()">${ld.reveal ? "Hide" : "Check answer"}</button></div>
       <div class="dim text-[13px] mt-3">Say lines in your head or under breath. Then rate:</div>
       <div class="row mt-1.5"><button class="btn" onclick="rate_('forgot')">Forgot lines</button><button class="btn" onclick="rate_('shaky')">Shaky</button><button class="btn primary" onclick="rate_('clean')">Clean</button></div>
-      <div class="dim text-xs mt-2">${s.due ? "Next review: " + s.due + ". " : ""}Memorised = two clean Blind recalls in a row.</div></div>`;
+      <div class="dim text-xs mt-2">${s.due ? "Next review: " + s.due + ". " : ""}Known by heart = two clean tries with nothing shown.</div></div>`;
   }
   const due = has.filter(x => status(x) < 2 && (!x.due || x.due <= t)), later = has.filter(x => !due.includes(x));
   const row = x => `<button class="btn w-full justify-between mb-2" onclick="openSong='${x.id}';ld={level:${status(x) >= 1 ? 1 : 0},reveal:false};render()"><span>${esc(x.title)}</span>${pill(x)}</button>`;
-  return `<div class="card"><h2>Lyrics, away from guitar</h2><div class="dim text-[13px]">For office, metro, lunch break. No mic, no sound. 5 minutes = 1 song. Counts as step 4 of Today.</div></div>
+  return `<div class="card"><h2>Learn song words by heart</h2><div class="dim text-[13px]">For office, metro, lunch break. No microphone, no sound. About 5 minutes per song.</div></div>
     <div class="card"><h2>Due today · ${due.length}</h2>${due.map(row).join("") || `<div class="dim">${has.length ? "Nothing due. Pick any song below." : "No song has a sheet yet. On laptop: Songs → open song → paste Song sheet. Then load backup on this phone (Progress → Backup)."}</div>`}</div>
     ${later.length ? `<div class="card"><h2>Other songs with lyrics</h2>${later.map(row).join("")}</div>` : ""}`;
 }
@@ -786,23 +797,38 @@ function vOffice() {
 window.bkSave = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" })); a.download = "gig-coach-backup-" + today() + ".json"; a.click(); toast("Backup file downloaded"); };
 window.bkLoad = f => { if (!f) return; const r = new FileReader(); r.onload = () => { try { const d = JSON.parse(r.result); if (!d || !Array.isArray(d.songs)) throw 0; if (!confirm("Replace all data in this browser with backup from file " + f.name + "? This cannot be undone.")) return; localStorage.setItem("gigcoach", JSON.stringify(d)); location.reload(); } catch (e) { toast("Not a Gig Coach backup file"); } }; r.readAsText(f); };
 
+/* ---------- saved recordings (stay in this browser) ---------- */
+const idb = () => new Promise((res, rej) => { const r = indexedDB.open("gigcoach", 1); r.onupgradeneeded = () => r.result.createObjectStore("rec"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const recPut = async (k, blob) => { try { (await idb()).transaction("rec", "readwrite").objectStore("rec").put(blob, k); } catch (e) {} };
+const recGet = async k => { try { const db = await idb(); return await new Promise(r => { const q = db.transaction("rec").objectStore("rec").get(k); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); } catch (e) { return null; } };
+window.recPlay = async k => { const b = await recGet(k), a = el("recAudio"); if (!b || !a) { toast("This recording is not saved on this device"); return; } a.src = URL.createObjectURL(b); a.classList.remove("hidden"); a.play(); };
+window.rateTake = (id, i, c) => { const s = S.songs.find(x => x.id === id); s.plays[i].clean = c; s.runs.push({ d: today(), clean: c }); save(); render(); toast(c ? "Marked clean" : "Marked: had mistakes"); };
+function vTakes() {
+  const all = S.songs.flatMap(s => (s.plays || []).map((p, i) => ({ p, i, s }))).sort((a, b) => (b.p.k || "") < (a.p.k || "") ? -1 : 1).slice(0, 30);
+  const pc = (v, ok) => v === null || v === undefined ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
+  return `<div class="card"><h2>Your recordings</h2><div class="dim text-[13px]">Press Play. Listen for lost words and late chord changes. Then mark each one.</div>
+    <audio id="recAudio" controls class="w-full mt-2 hidden"></audio>
+    ${all.length ? all.map(({ p, i, s }) => `<div class="border-b border-line last:border-0 py-3"><div class="row"><div class="flex-1 min-w-[160px]"><b>${esc(s.title)}</b><div class="dim text-[13px]">${p.d} · ${fmt(p.sec)} · right chords ${pc(p.chord, 70)} · right notes ${pc(p.key, 80)}</div></div>
+      ${p.k ? `<button class="btn sm primary" onclick="recPlay('${p.k}')">▶ Play</button>` : ""}${p.clean === undefined ? `<button class="btn sm" onclick="rateTake('${s.id}',${i},true)">Clean</button><button class="btn sm" onclick="rateTake('${s.id}',${i},false)">Had mistakes</button>` : `<span class="${p.clean ? "good" : "dim"} text-[13px]">${p.clean ? "clean ✓" : "had mistakes"}</span>`}</div></div>`).join("") : '<div class="mt-3">No recordings yet. Open a song and press "Mic on and record".</div>'}</div>`;
+}
+
 /* ---------- daily voice check ---------- */
-let vc = null, vcUrl = null;
+let vc = null, vcUrl = null, vcKey = null, vcBlob = null;
 window.vcStart = async () => {
   if (vc) return vcStop();
-  if (!micOn) { await micToggle(); if (!micOn) return; }
+  if (!micOn) { await micToggle(); if (!micOn) { render(); return; } }
   if (!drone) { await loadSounds(); droneToggle(); vc = { drone: true }; } else vc = {};
   Object.assign(vc, { t0: Date.now(), frames: [], chunks: [] });
   try { vc.rec = new MediaRecorder(micStream); vc.rec.ondataavailable = e => vc && vc.chunks.push(e.data); vc.rec.start(1000); } catch (e) { vc.rec = null; }
   vc.t = setInterval(() => { const left = 60 - Math.round((Date.now() - vc.t0) / 1000), e = el("vcClock"); if (e) e.textContent = left + " s left"; if (left <= 0) vcStop(); }, 250); render();
 };
-listeners.add(m => { if (vc) vc.frames.push(m); });
+listeners.add(m => { if (!vc) return; vc.frames.push(m); const e = el("vcHear"); if (e) { e.textContent = m === null ? "I cannot hear you. Sing louder or move closer." : "I hear you: " + midiName(Math.round(m)); e.className = m === null ? "warn" : "good font-semibold"; } });
 function vcStop() {
   clearInterval(vc.t); const a = analyse(vc.frames), rec = vc.rec, chunks = vc.chunks; if (vc.drone && drone) droneToggle(); vc = null;
-  if (rec) { rec.onstop = () => { vcUrl = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType })); render(); }; rec.stop(); }
-  if (!a || a.inTune === null) { render(); toast("Not enough singing heard. Hold notes longer, closer to mic."); return; }
-  S.checks = S.checks || []; const prev = S.checks[S.checks.length - 1]; S.checks.push({ d: today(), inTune: a.inTune, lo: a.p5, hi: a.p95, brk: a.breakPct }); save();
-  showScore("Voice check", a.inTune, (a.inTune >= 70 ? "At target. " : a.inTune >= 55 ? "Getting there. " : "Tuning is today's work. Spend full 30 minutes on sargam. ") + (prev ? "Last check: " + prev.inTune + "." : "Start line was 46 (Nov 2026).") + " Target 70.");
+  vcBlob = null; if (rec) { rec.onstop = () => { vcBlob = new Blob(chunks, { type: rec.mimeType }); vcUrl = URL.createObjectURL(vcBlob); if (vcKey) recPut(vcKey, vcBlob); render(); }; rec.stop(); }
+  if (!a || a.inTune === null) { showScore("Voice test: no score", null, "I did not hear enough singing. Sing long, steady notes, closer to the microphone, then record again."); return; }
+  S.checks = S.checks || []; const prev = S.checks[S.checks.length - 1]; const ck = { d: today(), inTune: a.inTune, lo: a.p5, hi: a.p95, brk: a.breakPct, k: "v" + Date.now() }; S.checks.push(ck); save(); vcKey = ck.k; if (vcBlob) recPut(vcKey, vcBlob);
+  showScore("Voice test", a.inTune, (a.inTune >= 70 ? "You reached the goal. " : a.inTune >= 55 ? "Getting there. " : "Notes are off today. Do the full 30 minutes of Sa Re Ga. ") + (prev ? "Last check: " + prev.inTune + "." : "You started at 46 in November.") + " Goal is 70.");
 }
 const lastCheck = d => (S.checks || []).filter(c => c.d === d).slice(-1)[0];
 
@@ -827,7 +853,7 @@ function scoreCard() {
     <div class="row items-end mt-3 gap-8">${resCard.score === null ? "" : `<div><div class="big">${resCard.score}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">this session</div></div>`}
       <div><div class="big text-accent">${now}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">today so far${y ? ` · yesterday ${y} <span class="${df >= 0 ? "good" : "bad"}">${df >= 0 ? "▲" : "▼"} ${Math.abs(df)}</span>` : ""}</div></div></div>
     ${resCard.note ? `<div class="mt-2 font-semibold">${resCard.note}</div>` : ""}
-    <div class="mt-2">${whyLine()}</div><div class="dim text-[13px] mt-1">Today: ${fmtH(q.m)} of 5 h${q.rs !== null ? " · riyaz on note " + q.rs + "%" : ""}${q.n ? " · " + q.n + " take" + (q.n > 1 ? "s" : "") : ""}</div>${weekBars()}</div>`;
+    <div class="mt-2">${whyLine()}</div><div class="dim text-[13px] mt-1">Today: ${fmtH(q.m)} of 5 h${q.rs !== null ? " · Sa Re Ga right notes " + q.rs + "%" : ""}${q.n ? " · " + q.n + " song recording" + (q.n > 1 ? "s" : "") : ""}</div>${weekBars()}</div>`;
 }
 
 /* ---------- metronome ---------- */
@@ -850,10 +876,10 @@ const TAALS = {
   "Jhaptaal (10)": [["Dhin"], ["Na"], ["Dhin"], ["Dhin"], ["Na"], ["Tin"], ["Na"], ["Dhin"], ["Dhin"], ["Na"]],
   "Ektaal (12)": [["Dhin"], ["Dhin"], ["Dha", "Ge"], ["Ti", "Ra", "Ki", "Ta"], ["Tu"], ["Na"], ["Kat"], ["Ta"], ["Dha", "Ge"], ["Ti", "Ra", "Ki", "Ta"], ["Dhin"], ["Na"]]
 };
-const BOL = { Dha: ["ghe_3", "na"], Dhin: ["ghe_3", "na_open"], Ge: ["ghe_3"], Na: ["na"], Ta: ["na"], Tin: ["na_open"], Tu: ["tun"], Ti: ["te"], Te: ["te"], Ra: ["re"], Ka: ["ke"], Kat: ["ke"], Ki: ["ke"] };
+const BOL = { Dha: ["ge", "na"], Dhin: ["ge", "na_open"], Ge: ["ge"], Na: ["na"], Ta: ["na"], Tin: ["na_open"], Tu: ["tun"], Ti: ["te"], Te: ["te"], Ra: ["re"], Ka: ["ke"], Kat: ["ke"], Ki: ["ke"] };
 const TB = { buf: {}, p: null, ok: false };
 function loadTabla() {
-  return TB.p || (TB.p = Promise.all(["ghe_3", "ke", "na", "na_open", "tun", "te", "re"].map(async n => { try { const r = await fetch("tabla/" + n + ".mp3"); if (!r.ok) throw 0; TB.buf[n] = await ac.decodeAudioData(await r.arrayBuffer()); TB.ok = true; } catch (e) {} })));
+  return TB.p || (TB.p = Promise.all(["ghe", "ghe_3", "ghe_8", "ke", "ke_3", "na", "na_open", "tun", "te", "re"].map(async n => { try { const r = await fetch("tabla/" + n + ".mp3"); if (!r.ok) throw 0; TB.buf[n] = await ac.decodeAudioData(await r.arrayBuffer()); TB.ok = true; } catch (e) {} })));
 }
 const up = (n, f) => { const o = []; for (let i = 0; i <= 7 - n; i++) o.push(...f(i, 1)); for (let i = 7; i >= n; i--) o.push(...f(i, -1)); return o; };
 const PATS = {
@@ -876,9 +902,13 @@ function rzSeq() {
 }
 const swarName = m => { const o = m - sa(); return (o < 0 ? "." : "") + SWAR[((o % 12) + 12) % 12] + (o >= 12 ? "'" : ""); };
 let rz = null;
-function hit(name, t) {
+function hit(name, t, first) {
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  if (name === "ge") name = first ? "ghe_3" : pick(["ghe", "ghe_8"]); else if (name === "ke") name = pick(["ke", "ke_3"]);
   const b = TB.buf[name]; if (!b) return;
-  const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = b; g.gain.value = (S.rz.tvol || 80) / 100; src.connect(g); g.connect(ac.destination); src.start(t);
+  const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = b;
+  if (["na", "na_open", "tun"].includes(name)) { let st = (sa() + 12 - 61.5) % 12; if (st > 6) st -= 12; if (st < -6) st += 12; src.playbackRate.value = Math.pow(2, st / 12); }
+  g.gain.value = (S.rz.tvol || 80) / 100 * (first ? 1 : 0.75) * (0.85 + Math.random() * 0.15); src.connect(g); g.connect(ac.destination); src.start(t + Math.random() * 0.008);
 }
 async function rzToggle() {
   if (rz) { rzStop(); render(); return; }
@@ -891,7 +921,7 @@ function rzTick() {
   const z = S.rz, bd = 60 / z.bpm, taal = TAALS[z.taal], L = rz.seq.length, echo = z.mode === "echo";
   while (rz.next < ac.currentTime + 0.2) {
     const bols = taal[rz.b % taal.length];
-    if (z.tabla) bols.forEach((bol, j) => (BOL[bol] || ["ke"]).forEach(k => hit(k, rz.next + j * bd / bols.length)));
+    if (z.tabla) bols.forEach((bol, j) => (BOL[bol] || ["ke"]).forEach(k => hit(k, rz.next + j * bd / bols.length, j === 0 && rz.b % taal.length === 0)));
     rz.beats.push({ t: rz.next, i: rz.b % taal.length });
     for (let k = 0; k < z.npb; k++) {
       const p = rz.pos++, cyc = echo ? p % (2 * L) : p % L, idx = cyc % L, mine = echo && cyc >= L, m = rz.seq[idx], t = rz.next + k * bd / z.npb, dur = bd / z.npb;
@@ -908,13 +938,13 @@ function rzTick() {
 listeners.add(m => { if (!rz || !rz.cur || !rz.cur.sing || rz.cur.midi === null || m === null || ac.currentTime - rz.cur.t < 0.08) return; rz.tot++; if (Math.abs(m - rz.cur.midi) <= 0.25) rz.ok++; });
 function rzStop() {
   clearInterval(rz.t); { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].rzSec = (S.days[d].rzSec || 0) + Math.round((Date.now() - rz.t0) / 1000); save(); } const tot = rz.tot, sc = tot ? Math.round(rz.ok / tot * 100) : 0; rz = null; targetMidi = null; drawMeter(null);
-  if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); showScore("Riyaz", sc, sc >= 70 ? "On target. Raise tempo by 5 or pick a harder pattern." : sc >= 50 ? "Close. Same pattern again tomorrow, same tempo." : "Slow down by 10 bpm and use 1 note per beat."); }
+  if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); showScore("Sa Re Ga with tabla", sc, sc >= 70 ? "Goal reached. Next time go 5 faster or pick harder notes." : sc >= 50 ? "Close. Do same notes again tomorrow at same speed." : "Go slower: lower speed by 10 and pick Slow."); }
 }
 function rzPaint() {
   const n = el("rzNotes"); if (!n) return;
   [...n.children].forEach((c, i) => c.classList.toggle("now", !!(rz && rz.cur && rz.cur.idx === i)));
   const b = el("rzBols"), bi = rz && rz.beats[0] ? rz.beats[0].i : -1; if (b) [...b.children].forEach((c, i) => c.classList.toggle("now", i === bi));
-  const t = el("rzTurn"); if (t) t.textContent = !rz ? "" : S.rz.mode !== "echo" ? "Sing with harmonium" : rz.cur && rz.cur.mine ? "Your turn: sing it back" : "Listen";
+  const t = el("rzTurn"); if (t) t.textContent = !rz ? "" : S.rz.mode !== "echo" ? "Sing together with harmonium" : rz.cur && rz.cur.mine ? "Your turn: sing it back" : "Listen";
   const sc = el("rzScore"); if (sc) sc.textContent = rz && rz.tot > 20 ? Math.round(rz.ok / rz.tot * 100) + "%" : "–";
 }
 window.rzSet = (k, v) => { S.rz[k] = ["bpm", "npb", "sa", "tvol"].includes(k) ? +v : v === "true" ? true : v === "false" ? false : v; save(); if (rz) { rz.seq = rzSeq(); if (k !== "bpm" && k !== "taal") rz.pos = 0; } if (drone && (k === "sa" || k === "first")) { droneToggle(); droneToggle(); } render(); };
@@ -926,14 +956,14 @@ function vRiyaz() {
   const fixed = z.pat === "Custom" || z.pat.startsWith("saved:");
   return `<div class="card"><div class="row justify-between"><div class="row">
       <button class="btn primary !text-lg !px-6 !py-3" onclick="rzToggle()">${rz ? "Stop" : "Start riyaz"}</button>
-      <div><div class="text-lg font-semibold" id="rzTurn"></div><div class="dim text-[13px]">${rz ? "" : "Headphones in. Harmonium plays pattern over tabla; you sing along."}</div></div></div>
-      <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">on note</div></div></div>
-    <div class="row mt-3"><span class="dim text-[13px]">Tempo</span><button class="btn sm" onclick="rzSet('bpm',${Math.max(40, z.bpm - 5)})">−</button><b class="min-w-[70px] text-center text-lg">${z.bpm} bpm</b><button class="btn sm" onclick="rzSet('bpm',${Math.min(240, z.bpm + 5)})">+</button>
+      <div><div class="text-lg font-semibold" id="rzTurn"></div><div class="dim text-[13px]">${rz ? "" : "Use headphones. Harmonium plays notes with tabla. You sing same notes."}</div></div></div>
+      <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">right notes</div></div></div>
+    <div class="row mt-3"><span class="dim text-[13px]">Speed</span><button class="btn sm" onclick="rzSet('bpm',${Math.max(40, z.bpm - 5)})">−</button><b class="min-w-[70px] text-center text-lg">${z.bpm} bpm</b><button class="btn sm" onclick="rzSet('bpm',${Math.min(240, z.bpm + 5)})">+</button>
       <span class="dim text-[13px] ml-3">Sa</span>${sel("sa", [43, 44, 45, 46, 47, 48, 49, 50].map(m => [m, NOTE[m % 12] + (m === 47 ? " (yours)" : "")]), "w-[120px]")}</div>
-    ${last ? `<div class="mt-2.5">Last round today: <b class="${last.score >= 70 ? "good" : last.score >= 50 ? "warn" : "bad"}">${last.score}%</b> on note. Counted for streak (${streak()} days).</div>` : ""}</div>
-  <div class="card"><h2>Sargam pattern</h2>
-    <div class="row">${sel("pat", [...Object.keys(PATS), ...z.saved.map((p, i) => ["saved:" + i, "★ " + p.name]), ["Custom", "Write my own…"]])}${fixed ? "" : sel("thaat", Object.keys(THAAT))}
-      ${sel("npb", [[1, "1 note per beat"], [2, "2 notes per beat"], [4, "4 notes per beat"]])}${sel("mode", [["along", "Sing along"], ["echo", "Listen, then sing back"]])}
+    ${last ? `<div class="mt-2.5">Last round today: <b class="${last.score >= 70 ? "good" : last.score >= 50 ? "warn" : "bad"}">${last.score}%</b> right notes. Counted for today (${streak()} days).</div>` : ""}</div>
+  <div class="card"><h2>Notes to sing</h2>
+    <div class="row">${sel("pat", [...Object.keys(PATS), ...z.saved.map((p, i) => ["saved:" + i, "★ " + p.name]), ["Custom", "Write my own notes…"]])}${fixed ? "" : sel("thaat", Object.keys(THAAT))}
+      ${sel("npb", [[1, "Slow: 1 note per beat"], [2, "Medium: 2 notes per beat"], [4, "Fast: 4 notes per beat"]])}${sel("mode", [["along", "Sing together with harmonium"], ["echo", "Harmonium first, then I repeat"]])}
       ${sel("inst", [["reed_organ", "Harmonium"], ["flute", "Flute"], ["acoustic_grand_piano", "Piano"], ["sitar", "Sitar"]])}</div>
     ${z.pat === "Custom" ? `<textarea class="!min-h-[70px] mt-2.5" placeholder="Sa Re Ga Ma Pa" onchange="rzSet('custom',this.value)">${esc(z.custom)}</textarea>
       <div class="dim text-xs mt-1">Write swar with spaces. Capital = shuddha (Re Ga Dha Ni), small = komal (re ga dha ni), ma = shuddha, Ma = tivra. Dot before = lower octave (.Ni), mark after = upper (Sa'). Dash = rest. Short form works too: S R G m P D N.</div>
@@ -941,10 +971,10 @@ function vRiyaz() {
     ${z.pat.startsWith("saved:") ? `<div class="row mt-2"><button class="btn sm" onclick="rzDel()">Delete this pattern</button></div>` : ""}
     <div class="notes !grid-cols-8 mt-3" id="rzNotes">${seq.map(m => `<div><b>${m === null ? "–" : swarName(m)}</b>${m === null ? "" : midiName(m)}</div>`).join("") || '<span class="dim col-span-8">No notes read. Check spelling.</span>'}</div></div>
   <div class="card"><div class="row justify-between"><h2 class="m-0">Tabla</h2><div class="row"><button class="btn sm ${z.tabla ? "primary" : ""}" onclick="rzSet('tabla',${!z.tabla})">${z.tabla ? "On" : "Off"}</button>${sel("taal", Object.keys(TAALS), "w-[170px]")}</div></div>
-    <div class="row mt-2"><span class="dim text-[13px]">Volume</span><input type="range" min="20" max="100" value="${z.tvol || 80}" class="w-[140px] !p-0" onchange="rzSet('tvol',this.value)"><span class="dim text-[13px]">${TB.p && !TB.ok ? "Tabla recordings did not load. Open tool from hosted link or ./gig.sh." : "Real recorded strokes."}</span></div>
+    <div class="row mt-2"><span class="dim text-[13px]">Volume</span><input type="range" min="20" max="100" value="${z.tvol || 80}" class="w-[140px] !p-0" onchange="rzSet('tvol',this.value)"><span class="dim text-[13px]">${TB.p && !TB.ok ? "Tabla recordings did not load. Open tool from hosted link or ./gig.sh." : "Recorded tabla hits, tuned to your Sa."}</span></div>
     <div class="notes !grid-cols-8 mt-3" id="rzBols">${taal.map((b, i) => `<div><b>${b.join("")}</b>${i + 1}</div>`).join("")}</div></div>
-  <div class="card"><div class="row justify-between"><h2 class="m-0">Tanpura</h2><div class="row"><button class="btn sm ${drone ? "primary" : ""}" onclick="droneToggle();render()">${drone ? "On" : "Off"}</button>${sel("first", [["Pa", "Pa Sa Sa Sa"], ["Ma", "Ma Sa Sa Sa"], ["Ni", "Ni Sa Sa Sa"]], "w-[170px]")}</div></div>
-    <div class="dim text-[13px] mt-1.5">Plays alone or under riyaz. Use Ma tuning for songs and ragas without Pa.</div></div>`;
+  <div class="card"><div class="row justify-between"><h2 class="m-0">Tanpura</h2><div class="row"><button class="btn sm ${drone ? "primary" : ""}" onclick="droneToggle();render()">${drone ? "On" : "Off"}</button>${sel("first", [["Pa", "Real tanpura (Pa Sa Sa Sa)"], ["Ma", "Plucked: Ma Sa Sa Sa"], ["Ni", "Plucked: Ni Sa Sa Sa"]], "w-[170px]")}</div></div>
+    <div class="dim text-[13px] mt-1.5">Background drone. Keeps you on right note. First option is a real recorded tanpura.</div></div>`;
 }
 
 /* ---------- views ---------- */
@@ -953,7 +983,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 function render() {
   el("nav").innerHTML = [["today", "Today"], ["riyaz", "Riyaz"], ["setlist", "Songs"], ["progress", "Progress"], ["more", "More"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
   el("chips").innerHTML = (bt ? `<span class="chip !bg-accent !text-onaccent" onclick="bt_()" title="Stop timer">■ ${BLOCKS.find(b => b[0] === bt.key)[1]} <b class="btClock !text-onaccent">0:00</b></span>` : "") + `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
-  el("main").innerHTML = scoreCard() + (view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "office" ? vOffice() : vToday());
+  el("main").innerHTML = scoreCard() + (view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
   if (view === "gig") gigFind();
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
@@ -967,15 +997,15 @@ function vToday() {
   const d = today(), st = streak(), L = lv(), songs = nextSongs(3), mins = dayMin(d), ck = lastCheck(d), nosheet = !S.songs.some(q => q.sheet.trim());
   const next = BLOCKS.find(b => !blockDone(d, b[0]));
   const act = {
-    check: () => `<button class="btn primary" onclick="vcStart()">${vc ? "■ Stop" : ck ? "Record again" : "● Record 1 minute"}</button>${vc ? `<b id="vcClock">60 s left</b><span class="dim text-[13px]">Sing now: Sa Re Ga Ma Pa, slow, or one line of a song.</span>` : ck ? `<span>Today: <b class="${ck.inTune >= 70 ? "good" : "warn"}">${ck.inTune}</b>/100</span>${vcUrl ? `<audio controls src="${vcUrl}" class="h-9"></audio>` : ""}` : `<span class="dim text-[13px]">Tanpura starts by itself. Headphones in.</span>`}`,
+    check: () => `<button class="btn primary" onclick="vcStart()">${vc ? "■ Stop" : ck ? "Record again" : "● Record 1 minute"}</button>${vc ? `<b id="vcClock">60 s left</b><span id="vcHear" class="dim">Sing now: Sa Re Ga Ma Pa, slowly. Or one line of a song.</span>` : micErr ? `<span class="bad">Microphone is blocked. Click the lock icon left of the web address, set Microphone to Allow, reload page.</span>` : ck ? `<span>Today: <b class="${ck.inTune >= 70 ? "good" : "warn"}">${ck.inTune}</b>/100</span>${vcUrl ? `<audio controls src="${vcUrl}" class="h-9"></audio>` : ""}` : `<span class="dim text-[13px]">You sing for 1 minute. Tool checks how many notes are exactly right and gives a score out of 100. Tanpura starts by itself. Use headphones.</span>`}`,
     voice: () => `${tbtn("voice")}<a class="btn sm" href="${YT("Jacobs Vocal Academy vocal warm up")}" target="_blank">Warm-up video</a><a class="btn sm" href="${YT("Jacobs Vocal Academy " + L.voice[0])}" target="_blank">Lesson: ${esc(L.voice[0])}</a>`,
-    riyaz: () => `<button class="btn primary" onclick="go('riyaz')">Open Riyaz</button><span class="dim text-[13px]">Time counts by itself while riyaz runs.</span>`,
+    riyaz: () => `<button class="btn primary" onclick="go('riyaz')">Open Riyaz</button><span class="dim text-[13px]">Clock runs by itself while you practise there.</span>`,
     guitar: () => tbtn("guitar", "guitar"),
     songs: () => `${nosheet ? `<span class="warn">No song has a sheet yet. Open one and paste it.</span>` : ""}${songs.map(q => `<button class="btn" onclick="open_('${q.id}')">${esc(q.title)}${q.sheet.trim() ? "" : ' <span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button>`,
-    review: () => tbtn("review", "setlist"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
+    review: () => tbtn("review", "takes"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
   };
   return `<div class="card">${whyLine()}<div class="row justify-between items-start mt-2"><div><div class="dim text-[13px]">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</div>
-     <div class="text-2xl font-bold">${fmtH(mins)} <span class="dim text-base font-normal">of 5 h</span></div><div class="dim text-[13px]">${dayScore(d)} of ${BLOCKS.length} blocks done · ${st} day streak</div></div>
+     <div class="text-2xl font-bold">${fmtH(mins)} <span class="dim text-base font-normal">of 5 h</span></div><div class="dim text-[13px]">${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div></div>
      <div class="text-right"><div class="big text-accent">${dayPts(d)}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">score today</div></div></div>
      <div class="bar my-2.5"><i style="width:${Math.min(100, mins / 3)}%"></i></div>
      ${weekBars()}</div>
@@ -983,10 +1013,10 @@ function vToday() {
     return `<div class="border-b border-line last:border-0 py-3"><div class="row cursor-pointer" onclick="step_('${b[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${done ? "bg-good text-stage" : on ? "bg-accent text-onaccent" : "bg-panel2"}">${done ? "✓" : i + 1}</span>
        <div class="flex-1"><b>${b[1]}</b>${open ? `<div class="dim text-[13px]">${b[3]}</div>` : ""}</div><span class="text-[13px] ${done ? "good" : run ? "text-accent font-semibold" : "dim"}">${run ? '<span class="btClock">0:00</span> / ' : Math.floor(sec / 60) + " / "}${b[2]} min</span></div>
      ${open ? `<div class="row mt-3 sm:ml-9">${act[b[0]]()}</div>` : ""}</div>`; }).join("")}</div>
-  <div class="card"><b>Rules of this day</b><div class="dim text-[13px]">Order is fixed. Singing blocks add up to 2 hours; rest is guitar, ears and memory, so voice survives 5 hours. Break 10 min after each singing block. Hoarse or sore: skip singing blocks, do silent ones. One rest day a week.</div>
-    <div class="row mt-2"><span class="dim text-[13px]">My start cue:</span><input class="flex-1 min-w-[200px]" placeholder="When I finish dinner, I open Gig Coach and press Record" value="${esc(S.plan || "")}" onchange="S.plan=this.value.trim();save()">${mins < 60 ? `<button class="btn sm" onclick="tick_('min')">${(S.days[d] || {}).min ? "Bad day saved ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !gate().length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</div></div>`;
+  <div class="card"><b>Rules</b><div class="dim text-[13px]">Do steps in this order. Singing is 2 hours in total; other 3 hours rest your voice. Take 10 minutes off after each singing step. Throat hurts: skip singing steps. One day off each week.</div>
+    <div class="row mt-2"><span class="dim text-[13px]">I start when:</span><input class="flex-1 min-w-[200px]" placeholder="When I finish dinner, I open Gig Coach and press Record" value="${esc(S.plan || "")}" onchange="S.plan=this.value.trim();save()">${mins < 60 ? `<button class="btn sm" onclick="tick_('min')">${(S.days[d] || {}).min ? "Bad day saved ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !gate().length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</div></div>`;
 }
-const tbtn = (k, dest) => bt && bt.key === k ? `<button class="btn primary" onclick="bt_('${k}')">■ Stop timer · <span class="btClock">0:00</span></button>` : `<button class="btn primary" onclick="bt_('${k}'${dest ? ",'" + dest + "'" : ""})">▶ Start timer${dest ? " and open" : ""}</button>`;
+const tbtn = (k, dest) => bt && bt.key === k ? `<button class="btn primary" onclick="bt_('${k}')">■ Stop clock · <span class="btClock">0:00</span></button>` : `<button class="btn primary" onclick="bt_('${k}'${dest ? ",'" + dest + "'" : ""})">▶ Start${dest ? " and open" : " clock"}</button>`;
 const fmtH = m => m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m + " min";
 function vMore() {
   const b = (v, t, d) => `<button class="btn w-full !justify-start !py-3 mb-2 text-left" onclick="go('${v}')"><span><b>${t}</b><br><span class="dim text-[13px] font-normal">${d}</span></span></button>`;
@@ -1016,39 +1046,39 @@ function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
   const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div></div>`;
-  const sheetBox = `<textarea class="!min-h-[240px]" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line" onchange="fld('sheet',this.value)">${esc(s.sheet)}</textarea>`;
+  const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="fld('sheet',el('sheetTa').value);toast('Saved in this browser')">Save lyrics and chords</button><span class="dim text-[13px]">Stays saved after you close the page.</span></div>`;
   if (!s.sheet.trim()) return head + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
     <div class="row mb-3"><a class="btn primary" target="_blank" href="https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(s.title)}">Find chords</a><span class="dim text-[13px]">Tool cannot copy lyrics itself: lyrics are copyrighted and chord sites block robots.</span></div>${sheetBox}</div>`;
   const t = s.takes[s.takes.length - 1], L = lyr(s), cl = songChords(s), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null, lc = (s.chordChecks || []).slice(-1)[0], plays = s.plays || [];
-  const lvn = ["Full text", "First letters", "First word", "Blind"], pct = (v, ok) => v === null || v === undefined ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
+  const lvn = ["All words", "First letters only", "First word only", "Nothing shown"], pct = (v, ok) => v === null || v === undefined ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
   const lp = paLast && paLast.id === s.id ? paLast : null, prev = lp ? plays[plays.length - 2] : null;
   const diff = (a, b) => a === null || !b || b === null || b === undefined ? "" : a > b ? ` <span class="good">▲ ${a - b}</span>` : a < b ? ` <span class="bad">▼ ${b - a}</span>` : " =";
-  return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
-      <div class="row"><span class="dim text-[13px]">Scroll speed</span><input type="range" min="0" max="12" value="${pa_speed}" class="w-[100px] !p-0" oninput="pa_speed=+this.value"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
+  return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
+      <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${pa_speed}" class="w-[100px] !p-0" oninput="pa_speed=+this.value"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div>` : ""}
     <div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div></div>
-  ${lp ? `<div class="card"><h2>Your take · ${fmt(lp.res.sec)}</h2>
-    <div class="row"><div><div class="dim text-xs">GUITAR: CHORDS FROM SHEET</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
-      <div><div class="dim text-xs">VOICE + GUITAR: NOTES IN KEY</div><div class="text-2xl font-bold">${pct(lp.res.key, 80)}${prev ? diff(lp.res.key, prev.key) : ""}</div></div></div>
-    <div class="mt-2">${lp.res.sec < 30 ? "Under 30 seconds: not counted." : lp.res.chord !== null && lp.res.chord < 70 ? "Fix first: chords. Wrong shapes or late changes. Slow down, run chord check below." : lp.res.key !== null && lp.res.key < 80 ? "Fix first: notes off key. Sing with tanpura on, or change key below." : "Good take. Listen back for lost words."}</div>
+  ${lp ? `<div class="card"><h2>Your recording · ${fmt(lp.res.sec)}</h2>
+    <div class="row"><div><div class="dim text-xs">GUITAR: RIGHT CHORDS</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
+      <div><div class="dim text-xs">VOICE AND GUITAR: RIGHT NOTES</div><div class="text-2xl font-bold">${pct(lp.res.key, 80)}${prev ? diff(lp.res.key, prev.key) : ""}</div></div></div>
+    <div class="mt-2">${lp.res.sec < 30 ? "Under 30 seconds: not counted." : lp.res.chord !== null && lp.res.chord < 70 ? "Fix first: chords. Some were wrong or late. Play slower." : lp.res.key !== null && lp.res.key < 80 ? "Fix first: some notes were wrong. Sing with tanpura on." : "Good one. Now listen to it for lost words."}</div>
     ${lp.url ? `<audio controls src="${lp.url}" class="w-full mt-2"></audio>` : ""}
-    <div class="row mt-2"><span class="dim text-[13px]">Listen, then rate:</span><button class="btn sm primary" onclick="run_(true)">Clean, no stops</button><button class="btn sm" onclick="run_(false)">Had mistakes</button></div>
-    <div class="dim text-xs mt-1.5">Numbers are rough: one mic hears voice and guitar mixed. Your ears on playback decide.</div></div>` : ""}
-  ${plays.length ? `<div class="card"><h2>Day by day · this song</h2><table><tr class="dim text-[13px]"><td>Date</td><td>Length</td><td>Chords</td><td>In key</td><td>Rated</td></tr>
-    ${plays.slice(-10).reverse().map(p => `<tr><td>${p.d}</td><td>${fmt(p.sec)}</td><td>${pct(p.chord, 70)}</td><td>${pct(p.key, 80)}</td><td>${p.clean === true ? '<span class="good">clean</span>' : p.clean === false ? "mistakes" : "–"}</td></tr>`).join("")}</table>
-    <div class="dim text-[13px] mt-2">Stage-ready = lyrics by heart + 3 clean takes in a row + key chosen. Now: ${cleanStreak(s)} clean in a row.</div></div>` : ""}
-  <details class="card" ${moreOpen ? "open" : ""} ontoggle="moreOpen=this.open"><summary class="cursor-pointer font-semibold">More for this song: lyric drill, chord check, key, edit sheet</summary>
-    <h3>Lyrics by heart</h3>${!L.trim() ? '<div class="dim">No lyric lines in sheet.</div>' : `<div class="row mb-2">${lvn.map((l, i) => `<button class="btn sm ${ld.level === i ? "primary" : ""}" onclick="ld.level=${i};ld.reveal=false;render()">${l}</button>`).join("")}</div>
+    <div class="row mt-2"><span class="dim text-[13px]">Listen, then mark it:</span><button class="btn sm primary" onclick="run_(true)">Clean, no stops</button><button class="btn sm" onclick="run_(false)">Had mistakes</button></div>
+    <div class="dim text-xs mt-1.5">These numbers are a rough guide. Trust your ears when you listen.</div></div>` : ""}
+  ${plays.length ? `<div class="card"><h2>This song, day by day</h2><table><tr class="dim text-[13px]"><td>Date</td><td>Length</td><td>Right chords</td><td>Right notes</td><td>Marked</td><td></td></tr>
+    ${plays.slice(-10).reverse().map(p => `<tr><td>${p.d}</td><td>${fmt(p.sec)}</td><td>${pct(p.chord, 70)}</td><td>${pct(p.key, 80)}</td><td>${p.clean === true ? '<span class="good">clean</span>' : p.clean === false ? "mistakes" : "–"}</td><td>${p.k ? `<button class="btn sm" onclick="recPlay('${p.k}')">▶ Play</button>` : ""}</td></tr>`).join("")}</table><audio id="recAudio" controls class="w-full mt-2 hidden"></audio>
+    <div class="dim text-[13px] mt-2">Ready for stage when: you know words by heart and 3 recordings in a row are clean. Now: ${cleanStreak(s)} clean in a row.</div></div>` : ""}
+  <details class="card" ${moreOpen ? "open" : ""} ontoggle="moreOpen=this.open"><summary class="cursor-pointer font-semibold">More: learn words, check chords, make song higher or lower, edit words</summary>
+    <h3>Learn words by heart</h3>${!L.trim() ? '<div class="dim">No lyric lines in sheet.</div>' : `<div class="row mb-2">${lvn.map((l, i) => `<button class="btn sm ${ld.level === i ? "primary" : ""}" onclick="ld.level=${i};ld.reveal=false;render()">${l}</button>`).join("")}</div>
      <div class="drill">${esc(ld.reveal ? L : mask(L, ld.level))}</div>
      <div class="row mt-2"><button class="btn sm" onclick="ld.reveal=!ld.reveal;render()">${ld.reveal ? "Hide" : "Check answer"}</button><button class="btn sm" onclick="rate_('forgot')">Forgot lines</button><button class="btn sm" onclick="rate_('shaky')">Shaky</button><button class="btn sm primary" onclick="rate_('clean')">Clean</button></div>`}
-    ${c ? `<h3>Chord check (guitar only)</h3><div id="ccBox">${cc ? "" : `<div class="row">${cl.map(x => `<span class="pill !text-sm !px-3 !py-1">${esc(tr1(x, (s.keyShift || 0) - c.capo))}</span>`).join("")}</div>`}</div>
+    ${c ? `<h3>Check my chords (guitar only)</h3><div id="ccBox">${cc ? "" : `<div class="row">${cl.map(x => `<span class="pill !text-sm !px-3 !py-1">${esc(tr1(x, (s.keyShift || 0) - c.capo))}</span>`).join("")}</div>`}</div>
     <div class="row mt-2.5"><button class="btn" onclick="ccStart()">${cc ? "Stop" : "Start chord check"}</button><span class="dim text-[13px]">${cc ? "Strum each chord 4 times, slowly." : lc ? `Last check ${lc.d}: ${lc.ok} of ${lc.total} right.` : "Tool ticks each chord it hears right."}</span></div>` : ""}
-    <h3>Key</h3><div class="row"><span>Semitones from original:</span><select class="w-[110px]" onchange="key_(this.value)"><option value="">not set</option>${[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(k => `<option value="${k}" ${s.keyShift === k ? "selected" : ""}>${k > 0 ? "+" + k : k}</option>`).join("")}</select>
-      <button class="btn sm ${s.simple === false ? "" : "primary"}" onclick="cur().simple=cur().simple===false;save();render()">${s.simple === false ? "Full chords shown" : "Simple chords on"}</button>
-      <button class="btn sm" onclick="takeToggle()">${capture ? "Stop and check" : "Check key with voice only"}</button></div>
+    <h3>Make song higher or lower</h3><div class="row"><span>Steps up or down from original:</span><select class="w-[110px]" onchange="key_(this.value)"><option value="">not set</option>${[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(k => `<option value="${k}" ${s.keyShift === k ? "selected" : ""}>${k > 0 ? "+" + k : k}</option>`).join("")}</select>
+      <button class="btn sm ${s.simple === false ? "" : "primary"}" onclick="cur().simple=cur().simple===false;save();render()">${s.simple === false ? "All chords shown" : "Easy chords on"}</button>
+      <button class="btn sm" onclick="takeToggle()">${capture ? "Stop and check" : "Test if this height suits my voice"}</button></div>
     ${t ? `<div class="mt-2">` + takeReport(t) + `</div>` : ""}
-    <h3>Edit sheet</h3>${sheetBox}
+    <h3>Edit words and chords</h3>${sheetBox}
     <h3>Notes</h3><textarea class="!min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></details>`;
 }
 const chk = ok => ok ? '<span class="good">✓</span>' : '<span class="dim">○</span>';
@@ -1074,9 +1104,9 @@ function vProgress() {
   const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
   const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d), p: dayPts(d), vc: (lastCheck(d) || {}).inTune ?? null }; });
   const pc = (v, ok) => v === null ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
-  return `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Score</td><td>Total</td><td>Voice check</td><td>Riyaz</td><td>On note</td><td>Takes</td><td>Chords</td><td>In key</td></tr>
+  return `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Score</td><td>Time</td><td>Voice test</td><td>Sa Re Ga time</td><td>Right notes</td><td>Songs recorded</td><td>Right chords</td><td>Right notes in songs</td></tr>
     ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="text-accent">${q.p}</b></td><td><b class="${q.m >= 300 ? "good" : ""}">${fmtH(q.m)}</b></td><td>${pc(q.vc, 70)}</td><td>${q.rm || "–"}${q.rm ? " min" : ""}</td><td>${pc(q.rs, 70)}</td><td>${q.n || "–"}</td><td>${pc(q.ch, 70)}</td><td>${pc(q.ky, 80)}</td></tr>`).join("")}</table>
-    <div class="dim text-[13px] mt-2">Targets: 5 h a day, voice check 70 (start 46), riyaz on note 70%, chords 70%, in key 80%. Empty days are not shown.</div></div>` + vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div>
+    <div class="dim text-[13px] mt-2">Goals: 5 hours a day, voice test 70 (you started at 46), right notes 70%, right chords 70%. Days without practice are not shown.</div></div>` + vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div>
   <div class="card"><h2>Backup · laptop to phone</h2><div class="dim text-[13px] mb-2">All data lives in this browser only. Download backup weekly. To use on phone: send file to phone, open tool there, load it.</div>
     <div class="row"><button class="btn primary" onclick="bkSave()">Download backup</button><label class="btn cursor-pointer">Load backup<input type="file" accept="application/json,.json" class="hidden" onchange="bkLoad(this.files[0])"></label></div></div><div class="card"><h2>Gig readiness</h2><div class="row items-end"><span class="big">${Math.round(n * SONG_MIN)}</span><span class="dim">of 90 minutes stage-ready</span></div>
     <div class="bar my-2.5"><i style="width:${Math.min(100, n / GOAL * 100)}%"></i></div><div class="${v[0]}">${v[1]}</div>
