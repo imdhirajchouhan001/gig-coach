@@ -117,6 +117,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
       <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
       <div class="dim text-xs mt-1.5">Green band = power zone F♯3–B3. Red band = break zone C4–E4. Purple line = note to sing. Use headphones with tanpura and harmonium.</div>
     </div>
+    <div class="card"><label class="flex items-start gap-2 cursor-pointer"><input id="echoIn" type="checkbox" class="!w-auto mt-1" checked onchange="echo_(this.checked)"><span><b>Remove speaker sound from microphone</b><span class="dim text-xs block">Keep on when sound plays from speaker. Tool then scores your voice, not tanpura, tabla or video. Headphones still give cleanest score.</span></span></label></div>
     <div class="card"><b>Volume</b><div class="dim text-xs mb-2">Drag right = louder. 0 = silent.</div><div class="grid gap-2"><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tanpura</span><input id="volIn_tan" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tan',this.value)"><span id="vol_tan" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Harmonium</span><input id="volIn_harm" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('harm',this.value)"><span id="vol_harm" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tabla</span><input id="volIn_tabla" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tabla',this.value)"><span id="vol_tabla" class="dim w-8 text-right">80</span></label></div></div>
     <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples.</div>
   </aside>
@@ -266,11 +267,11 @@ let micErr = false, micStream = null, targetMidi = null, analyser2 = null, buf2 
 const hist = []; // recent midi values (or null)
 const listeners = new Set();
 async function micToggle() {
-  if (micOn) { clearInterval(timer); micOn = false; el("micBtn").textContent = "Mic on"; el("swar").textContent = "Mic is off"; return; }
+  if (micOn) { clearInterval(timer); micOn = false; if (micStream) micStream.getTracks().forEach(t => t.stop()); el("micBtn").textContent = "Mic on"; el("swar").textContent = "Mic is off"; return; }
   try {
     ac = ac || new AudioContext();
     await ac.resume();
-    const stream = micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const stream = micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: S.echo !== false, noiseSuppression: false, autoGainControl: false } });
     analyser = ac.createAnalyser(); analyser.fftSize = 2048;
     const src = ac.createMediaStreamSource(stream); src.connect(analyser); analyser2 = ac.createAnalyser(); analyser2.fftSize = 16384; src.connect(analyser2); buf2 = new Float32Array(16384);
     buf = new Float32Array(analyser.fftSize);
@@ -322,7 +323,8 @@ const SF = { harm: null, tan: null, p: null, inst: {} };
 const VB = {}, volOf = k => { const v = (S.vol || {})[k]; return v === undefined ? (k === "tabla" ? (S.rz.tvol || 80) : 80) : v; };
 function bus(k) { if (!VB[k]) { VB[k] = ac.createGain(); VB[k].gain.value = volOf(k) / 80; VB[k].connect(ac.destination); } return VB[k]; }
 window.vol_ = (k, v) => { S.vol = S.vol || {}; S.vol[k] = +v; if (VB[k]) VB[k].gain.value = v / 80; const e = el("vol_" + k); if (e) e.textContent = v; save(); };
-function volPaint() { ["tan", "harm", "tabla"].forEach(k => { const i = el("volIn_" + k), e = el("vol_" + k); if (i) i.value = volOf(k); if (e) e.textContent = volOf(k); }); }
+window.echo_ = async on => { S.echo = on; save(); if (micOn) { await micToggle(); await micToggle(); } toast(on ? "Speaker sound removal is on" : "Speaker sound removal is off"); };
+function volPaint() { const ec = el("echoIn"); if (ec) ec.checked = S.echo !== false; ["tan", "harm", "tabla"].forEach(k => { const i = el("volIn_" + k), e = el("vol_" + k); if (i) i.value = volOf(k); if (e) e.textContent = volOf(k); }); }
 async function loadInst(n) { if (n === "reed_organ" || SF.inst[n] || !window.Soundfont) return; try { SF.inst[n] = await Soundfont.instrument(ac, n, { soundfont: "MusyngKite", destination: bus("harm") }); } catch (e) {} }
 function loadSounds() {
   ac = ac || new AudioContext(); ac.resume();
@@ -1166,7 +1168,7 @@ function lsState(st) {
 }
 function lsPaint() {
   const b = el("lsBtn"), h = el("lsHear"); if (b) b.textContent = ls && ls.t0 ? "⏸ Pause" : "▶ Microphone on and play";
-  if (h && !(ls && ls.t0)) { h.textContent = micErr ? "Microphone is blocked. Video plays, but no score." : "Headphones on. Without headphones tool hears the video, and score is wrong."; h.className = micErr ? "bad" : "dim"; }
+  if (h && !(ls && ls.t0)) { h.textContent = micErr ? "Microphone is blocked. Video plays, but no score." : "Best with headphones. On speaker, tool removes video sound from microphone, but not perfectly."; h.className = micErr ? "bad" : "dim"; }
 }
 window.lsToggle = async () => { if (!lsPlayer || !lsPlayer.playVideo) { toast("Video is still loading. Or press play on video itself."); return; } if (ls && ls.t0) { lsPlayer.pauseVideo(); return; } if (!micOn) await micToggle(); lsPlayer.playVideo(); lsPaint(); };
 window.lsFinish = () => {
