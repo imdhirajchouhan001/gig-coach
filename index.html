@@ -1174,9 +1174,9 @@ const _render0 = () => { if (cc) ccPaint(); };
 
 /* ---------- lesson videos (YouTube player inside the page) ---------- */
 const LESSONS = [
-  ["ck1pzgy07ZU", "10 Minute Vocal Warm Up", 611, "Wakes voice up gently before hard work."],
-  ["LLrWEN6RmqE", "Daily Pitch Training Vocal Exercises", 1147, "Your biggest gap: hitting exact note. Your first measure was 46%, goal 70%."],
-  ["4f7H64039G4", "Daily Mixed Voice Vocal Exercises For Singers", 618, "For your break area, C4 to E4, where your voice turns thin or pressed."]
+  ["ck1pzgy07ZU", "10 Minute Vocal Warm Up", 611, "Wakes voice up gently before hard work. Piano only: hum or sing along with it."],
+  ["1H1DyqzJkDE", "Daily Vocal Exercises For Beginners", 1075, "Guided daily routine with a voice to follow, so you know what to sing. Builds exact notes, your biggest gap (46%, goal 70%)."],
+  ["POy09B_r-34", "Daily Mixed Voice Vocal Exercises For Singers", 618, "For your break area, C4 to E4, where your voice turns thin or pressed. This version has a voice to follow."]
 ];
 let ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
 const STEP = 0.5, med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
@@ -1282,7 +1282,7 @@ function vLesson() {
       <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all 3 videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
     <div class="dim text-xs mt-2">Stop if throat hurts or voice strains on high notes. Skip notes above your comfortable range.</div></div>
   <div class="card"><h2>Today's 3 videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (dn.acc === null ? "done, no score" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
-    <div class="dim text-xs mt-2">Videos: Jacobs Vocal Academy on YouTube. I picked these 3 from their titles to match your measured voice gaps; I have not watched them. Agility video (25 min) left out to keep 40 minutes.</div></div>`;
+    <div class="dim text-xs mt-2">Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps. Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
 }
 function improveList(d) {
   const q = dayStats(d), c = lastCheck(d), out = [], y = addDays(d, -1), ya = dayAcc(y), a = dayAcc(d);
