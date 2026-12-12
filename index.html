@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gig Coach">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
 <title>Gig Coach</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.min.js"></script>
@@ -66,6 +73,17 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
   .goalbar i { @apply block h-full bg-accent rounded-full; }
   .goalbar u { @apply absolute -top-1 w-0.5 h-[18px] bg-ink/70; }
   .cents i { @apply absolute -top-[3px] w-1 h-5 bg-ink rounded-sm left-1/2; }
+}
+@media (max-width: 639px) {
+  .topbar { gap: 8px; padding: 8px 12px; }
+  .topbar h1 { flex: 1; }
+  #chips { display: none; }
+  #nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 15; flex-wrap: nowrap; justify-content: space-around; background: rgb(var(--c-stage)); border-top: 1px solid rgb(var(--c-line)); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  #nav button { flex: 1; padding: 10px 2px; font-size: 13px; }
+  .wrap { padding: 12px 12px 92px; gap: 12px; }
+  .card table { display: block; overflow-x: auto; white-space: nowrap; }
+  .big { font-size: 34px; }
+  #toast { bottom: 84px; }
 }
 @media print { aside, .topbar, .noprint { display: none !important; } body, .card { background: #fff !important; color: #000 !important; border: 0 !important; } .wrap { display: block !important; } td, .dim { color: #000 !important; } }
 </style>
@@ -179,6 +197,7 @@ async function load() {
   volPaint(); render();
 }
 let saveT = null, hasServer = false;
+if ("serviceWorker" in navigator && location.protocol !== "file:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 function save() {
   localStorage.setItem("gigcoach", JSON.stringify(S));
   clearTimeout(saveT);
@@ -861,9 +880,9 @@ function showScore(title, score, note) { resCard = { title, score, note }; rende
 const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); if (k === "voice") { const a = (S.lessons || []).filter(x => x.d === d && x.acc !== null).map(x => x.acc); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
 function stepMeter(d, k) {
   const b = BLOCKS.find(q => q[0] === k), sec = blockSec(d, k), pct = Math.min(100, sec / (b[2] * 60) * 100), acc = stepAcc(d, k), run = (bt && bt.key === k) || (k === "riyaz" && rz);
-  return `<div class="flex items-center gap-3 mt-1.5"><div class="flex-1 h-2.5 rounded-full bg-panel2 overflow-hidden"><div class="h-full rounded-full ${pct >= 100 ? "bg-good" : "bg-accent"}" style="width:${pct}%"></div></div>
-    <span class="text-[13px] w-[92px] text-right ${pct >= 100 ? "good" : run ? "text-accent font-semibold" : "dim"}">${Math.floor(sec / 60)} of ${b[2]} min</span>
-    <span class="text-[13px] w-[104px] text-right">${acc === undefined ? "" : acc === null ? '<span class="dim">accuracy –</span>' : `accuracy <b class="${acc >= 70 ? "good" : acc >= 50 ? "warn" : "bad"}">${acc}%</b>`}</span></div>`;
+  return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5"><div class="basis-full sm:basis-0 sm:flex-1 h-2.5 rounded-full bg-panel2 overflow-hidden"><div class="h-full rounded-full ${pct >= 100 ? "bg-good" : "bg-accent"}" style="width:${pct}%"></div></div>
+    <span class="text-[13px] sm:w-[92px] sm:text-right ${pct >= 100 ? "good" : run ? "text-accent font-semibold" : "dim"}">${Math.floor(sec / 60)} of ${b[2]} min</span>
+    <span class="text-[13px] ml-auto sm:ml-0 sm:w-[104px] sm:text-right">${acc === undefined ? "" : acc === null ? '<span class="dim">accuracy –</span>' : `accuracy <b class="${acc >= 70 ? "good" : acc >= 50 ? "warn" : "bad"}">${acc}%</b>`}</span></div>`;
 }
 function scoreCard() {
   if (!resCard) return "";
@@ -964,7 +983,7 @@ function stepClock(k) {
   const run = (bt && bt.key === k) || (k === "voice" && ls && ls.t0) || (k === "riyaz" && rz) || (k === "songs" && pa) || (k === "check" && vc);
   const box = (l, v, c) => `<div><div class="dim text-xs">${l}</div><div class="text-2xl font-bold ${c}">${v}</div></div>`;
   const hint = run ? "Clock is running." : k === "riyaz" ? "Clock starts by itself when you press Start riyaz." : k === "songs" ? "Clock runs by itself while you record a song." : k === "check" ? "Each voice test counts as 2 minutes." : k === "voice" ? "Clock runs by itself while lesson video plays." : "Press Start clock when you begin.";
-  return `<div class="grid ${acc === undefined ? "grid-cols-3" : "grid-cols-4"} gap-3">${box("MUST DO", fmt(need), "")}${box("DONE", fmt(done), run ? "text-accent" : "")}${box("LEFT", left ? fmt(left) : "Done ✓", left ? "" : "good")}${acc === undefined ? "" : box("ACCURACY TODAY", acc === null ? "–" : acc + "%", accCls(acc))}</div>
+  return `<div class="grid ${acc === undefined ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"} gap-3">${box("MUST DO", fmt(need), "")}${box("DONE", fmt(done), run ? "text-accent" : "")}${box("LEFT", left ? fmt(left) : "Done ✓", left ? "" : "good")}${acc === undefined ? "" : box("ACCURACY TODAY", acc === null ? "–" : acc + "%", accCls(acc))}</div>
     <div class="h-3 rounded-full bg-panel2 overflow-hidden mt-2"><div class="h-full rounded-full ${left ? "bg-accent" : "bg-good"}" style="width:${pct}%"></div></div>
     <div class="dim text-[13px] mt-1">${hint}</div>`;
 }
@@ -1048,7 +1067,10 @@ const tbtn = (k, dest) => bt && bt.key === k ? `<button class="btn primary" oncl
 const fmtH = m => m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m + " min";
 function vMore() {
   const b = (v, t, d) => `<button class="btn w-full !justify-start !py-3 mb-2 text-left" onclick="go('${v}')"><span><b>${t}</b><br><span class="dim text-[13px] font-normal">${d}</span></span></button>`;
-  return `<div class="card"><div class="row"><span class="dim text-[13px]">Name shown on score card</span><input class="flex-1 min-w-[140px]" value="${esc(S.name || "")}" placeholder="Your name" onchange="S.name=this.value.trim();save()"></div>
+  return `<div class="card"><b>Use on your phone as an app</b>
+    <div class="text-[13px] mt-1"><b>iPhone:</b> open this page in Safari, tap Share, tap "Add to Home Screen".<br><b>Android:</b> open this page in Chrome, tap ⋮ menu, tap "Install app" or "Add to Home screen".</div>
+    <div class="dim text-[13px] mt-1">Phone and computer keep separate progress. To move it: Progress page, "Save backup" on one device, "Load backup" on other.</div></div>
+  <div class="card"><div class="row"><span class="dim text-[13px]">Name shown on score card</span><input class="flex-1 min-w-[140px]" value="${esc(S.name || "")}" placeholder="Your name" onchange="S.name=this.value.trim();save()"></div>
     <div class="row mt-2"><span class="dim text-[13px]">Why me, in one line</span><input class="flex-1 min-w-[220px]" value="${esc(S.why || "")}" placeholder="Warm low voice. Old songs made new." onchange="S.why=this.value.trim();save()"></div>
     <div class="dim text-xs mt-1.5">Shown on top of Today and on every score card. One sentence a stranger can repeat about you. Change it when you find a truer one.</div></div><div class="card"><h2>More</h2>${b("guitar", "Guitar routine", "15 minutes: warm-up, chord changes, rhythm, technique. Barre help. Theory.")}${b("office", "Lyrics by heart", "For phone, away from guitar. No sound.")}${b("tools", "Tuner, metronome, slow-down player", "Small helpers.")}${b("gig", "Gig night", "Big-text song sheets on stage, request list, gig log.")}</div>`;
 }
