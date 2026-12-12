@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gig Coach</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.min.js"></script>
 <script>
 const C = n => `rgb(var(--c-${n}) / <alpha-value>)`;
 tailwind.config = { darkMode: "class", theme: { extend: { colors: Object.fromEntries(["stage", "panel", "panel2", "line", "ink", "dim", "accent", "onaccent", "good", "bad", "warn", "pit"].map(n => [n, C(n)])) } } };
@@ -85,7 +86,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
       <div class="row justify-between">
         <h2 class="m-0">Live voice</h2>
         <div class="row">
-          <button class="btn sm" id="droneBtn">Drone B</button>
+          <button class="btn sm" id="droneBtn">Tanpura</button>
           <button class="btn sm primary" id="micBtn">Mic on</button>
         </div>
       </div>
@@ -96,17 +97,9 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
       <div class="cents"><i id="needle"></i></div>
       <div class="row dim justify-between text-xs"><span>flat</span><span id="centsTxt">0 cents</span><span>sharp</span></div>
       <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
-      <div class="dim text-xs mt-1.5">Green band = power zone F♯3–B3. Red band = break zone C4–E4. Use headphones when drone or backing track plays.</div>
+      <div class="dim text-xs mt-1.5">Green band = power zone F♯3–B3. Red band = break zone C4–E4. Purple line = note to sing. Use headphones with tanpura and harmonium.</div>
     </div>
-    <div class="card" id="takeCard">
-      <h2>Record a take</h2>
-      <div class="dim text-[13px]">Sing one song or hook. Tool measures range, tuning, time in break zone.</div>
-      <div class="row mt-2.5">
-        <select id="takeSong" class="flex-1"></select>
-        <button class="btn primary" id="takeBtn">Start take</button>
-      </div>
-      <div id="takeOut" class="mt-2.5"></div>
-    </div>
+    <div class="dim text-xs px-1">Sounds: soundfont-player (MIT) with FluidR3 GM samples. Harmonium = reed organ. Tanpura = sitar plucks in Pa Sa Sa Sa.</div>
   </aside>
 </div>
 <script>
@@ -137,7 +130,13 @@ const SEED = [
  ["Samjhawan","Humpty Sharma Ki Dulhania","Requests"],["Humsafar","Badrinath Ki Dulhania","Requests"],["Bulleya","Ae Dil Hai Mushkil","Requests"],
  ["Jashn-E-Bahaara","Jodhaa Akbar","Requests"],["Sajni","Laapataa Ladies","Requests"],["Husn","Anuv Jain","Requests"],
  ["Maan Meri Jaan","King","Requests"],["Excuses","AP Dhillon","Requests"],["Pasoori","Coke Studio","Requests"],
- ["Khaabon Ke Parinday","Zindagi Na Milegi Dobara","Requests"],["Jeene Laga Hoon","Ramaiya Vastavaiya","Requests"]
+ ["Khaabon Ke Parinday","Zindagi Na Milegi Dobara","Requests"],["Jeene Laga Hoon","Ramaiya Vastavaiya","Requests"],
+ ["Ikk Kudi","Udta Punjab","Punjabi"],["Soch","Harrdy Sandhu","Punjabi"],["Pani Da Rang","Vicky Donor","Punjabi"],["Raataan Lambiyan","Shershaah","Punjabi"],
+ ["Ranjha","Shershaah","Punjabi"],["Qismat","Ammy Virk","Punjabi"],["Mann Bharrya","B Praak","Punjabi"],["Sakhiyaan","Maninder Buttar","Punjabi"],
+ ["Kya Baat Ay","Harrdy Sandhu","Punjabi"],["Laung Laachi","Laung Laachi","Punjabi"],["Ban Ja Rani","Tumhari Sulu","Punjabi"],["With You","AP Dhillon","Punjabi"],
+ ["Admirin' You","Karan Aujla","Punjabi"],["Lahore","Guru Randhawa","Punjabi"],["Sajjan Raazi","Satinder Sartaaj","Punjabi"],["295","Sidhu Moose Wala","Punjabi"],
+ ["Bairan","Banjaare · Spotify India #1 song of 2026","Trending"],["Gehra Hua","Dhurandhar · Spotify India #2 of 2026","Trending"],
+ ["Alfaaz","Hamza Malik, Zain Zohaib · top of Spotify Top 50 India, 10 Dec 2026","Trending"],["Saiyaara","Saiyaara · top-3 album on Spotify India 2026","Trending"]
 ];
 const SONG_MIN = 3.75, GOAL = 50;
 /* 12 levels. pat = drone pattern (semitones above Sa B2), hold = seconds per note, pass = drone score to level up, chg = chord changes per minute to level up. */
@@ -167,14 +166,14 @@ const addDays = (d, n) => { const t = new Date(d + "T12:00"); t.setDate(t.getDat
 let S = null, view = "today", openSong = null;
 
 function fresh() {
-  return { version: 1, songs: SEED.map((s, i) => ({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, lyrics: "", chords: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null })), sessions: [], drills: [], level: 1, days: {}, guitar: [], requests: [], tools: {}, gigs: [] };
+  return { version: 1, songs: SEED.map((s, i) => ({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null })), sessions: [], drills: [], level: 1, days: {}, guitar: [], requests: [], tools: {}, gigs: [] };
 }
 async function load() {
   try { const r = await fetch("api/state"); if (r.ok) { hasServer = true; const j = await r.json(); if (j && j.songs) S = j; } } catch (e) {}
   if (!S) { try { S = JSON.parse(localStorage.getItem("gigcoach")); } catch (e) {} }
   if (!S || !S.songs) S = fresh();
-  S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.gigs = S.gigs || [];
-  SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, lyrics: "", chords: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
+  S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
+  SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
   render();
 }
 let saveT = null, hasServer = false;
@@ -241,6 +240,7 @@ const midiName = m => NOTE[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 const midiSwar = m => SWAR[(((m - SA) % 12) + 12) % 12];
 
 let ac = null, analyser = null, micOn = false, buf = null, timer = null, capture = null, drone = null;
+let targetMidi = null, analyser2 = null, buf2 = null;
 const hist = []; // recent midi values (or null)
 const listeners = new Set();
 async function micToggle() {
@@ -250,7 +250,7 @@ async function micToggle() {
     await ac.resume();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     analyser = ac.createAnalyser(); analyser.fftSize = 2048;
-    ac.createMediaStreamSource(stream).connect(analyser);
+    const src = ac.createMediaStreamSource(stream); src.connect(analyser); analyser2 = ac.createAnalyser(); analyser2.fftSize = 16384; src.connect(analyser2); buf2 = new Float32Array(16384);
     buf = new Float32Array(analyser.fftSize);
     micOn = true; el("micBtn").textContent = "Mic off";
     timer = setInterval(tick, 40);
@@ -290,17 +290,40 @@ function drawMeter(m) {
   g.fillStyle = tc("bad", .15); g.fillRect(0, y(64.5), W, y(59.5) - y(64.5));
   g.strokeStyle = tc("ink", .08); g.fillStyle = tc("dim", 1); g.font = "18px sans-serif";
   for (let n = lo + 1; n < hi; n++) { g.beginPath(); g.moveTo(0, y(n)); g.lineTo(W, y(n)); g.stroke(); if ([47, 54, 59, 64].includes(n)) g.fillText(midiName(n), 6, y(n) + 6); }
-  g.strokeStyle = tc("accent", 1); g.lineWidth = 4; g.beginPath(); let pen = false;
+  if (targetMidi !== null) { g.fillStyle = tc("accent", .18); g.fillRect(0, y(targetMidi + 0.15), W, y(targetMidi - 0.15) - y(targetMidi + 0.15)); g.strokeStyle = tc("accent", .9); g.lineWidth = 2; g.setLineDash([10, 8]); g.beginPath(); g.moveTo(0, y(targetMidi)); g.lineTo(W, y(targetMidi)); g.stroke(); g.setLineDash([]); }
+  g.strokeStyle = tc("ink", .85); g.lineWidth = 4; g.beginPath(); let pen = false;
   hist.forEach((v, i) => { if (v === null || v < lo || v > hi) { pen = false; return; } const x = i / 250 * W; if (pen) g.lineTo(x, y(v)); else g.moveTo(x, y(v)); pen = true; });
   g.stroke();
 }
-function droneToggle() {
+/* ---------- sounds: soundfont-player (MIT), FluidR3_GM samples ---------- */
+const SF = { harm: null, tan: null, p: null };
+function loadSounds() {
   ac = ac || new AudioContext(); ac.resume();
-  if (drone) { drone.forEach(o => o.stop()); drone = null; el("droneBtn").textContent = "Drone B"; return; }
-  const out = ac.createGain(); out.gain.value = 0.12;
-  const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900; lp.connect(out); out.connect(ac.destination);
-  drone = [123.47, 185.0, 246.94].map((f, i) => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; const g = ac.createGain(); g.gain.value = i === 1 ? 0.5 : 1; o.connect(g); g.connect(lp); o.start(); return o; });
-  el("droneBtn").textContent = "Drone off";
+  if (!SF.p) SF.p = (window.Soundfont ? Promise.all(["reed_organ", "sitar"].map(n => Soundfont.instrument(ac, n, { soundfont: "FluidR3_GM" }))) : Promise.reject(new Error("no library")))
+    .then(r => { SF.harm = r[0]; SF.tan = r[1]; }).catch(() => { SF.fail = true; });
+  return SF.p;
+}
+function synth(midi, t0, dur, pluck) {
+  const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
+  o.type = "sawtooth"; o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12); lp.type = "lowpass"; lp.frequency.value = 1400;
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.14, t0 + 0.04);
+  if (pluck) g.gain.exponentialRampToValueAtTime(0.001, t0 + dur); else { g.gain.setValueAtTime(0.14, t0 + dur - 0.1); g.gain.linearRampToValueAtTime(0, t0 + dur); }
+  o.connect(lp); lp.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + dur + 0.05); return o;
+}
+function playNote(midi, dur, delay = 0) {
+  const t0 = ac.currentTime + delay, nodes = [];
+  if (SF.harm) for (let t = 0; t < dur; t += 2.4) nodes.push(SF.harm.play(midi, t0 + t, { duration: Math.min(3, dur - t + 0.25), gain: 1.6, attack: 0.05, release: 0.3 }));
+  else nodes.push(synth(midi, t0, dur, false));
+  return { stop: () => nodes.forEach(n => { try { n.stop(); } catch (e) {} }) };
+}
+function droneToggle() {
+  if (drone) { clearInterval(drone.t); drone.nodes.forEach(n => { try { n.stop(); } catch (e) {} }); drone = null; el("droneBtn").textContent = "Tanpura"; el("droneBtn").classList.remove("primary"); return; }
+  drone = { nodes: [], t: 0 }; el("droneBtn").textContent = "Tanpura off"; el("droneBtn").classList.add("primary");
+  loadSounds().then(() => {
+    if (!drone) return; const seq = [54, 59, 59, 47]; let i = 0;
+    const pluck = () => { if (!drone) return; const m = seq[i++ % 4]; drone.nodes.push(SF.tan ? SF.tan.play(m, ac.currentTime, { gain: 0.9, duration: 3 }) : synth(m, ac.currentTime, 2.6, true)); if (drone.nodes.length > 8) drone.nodes.shift(); };
+    pluck(); drone.t = setInterval(pluck, 1100);
+  });
 }
 
 /* ---------- take analysis ---------- */
@@ -334,54 +357,76 @@ function takeReport(t) {
   <tr><td>Break zone</td><td><b class="${t.breakPct > 25 ? "bad" : "good"}">${t.breakPct}%</b> of singing time</td></tr></table>
   <div class="mt-2">${fixes.map(f => "• " + f).join("<br>")}</div>`;
 }
-function takeToggle() {
-  if (!micOn) { el("takeOut").innerHTML = '<span class="warn">Turn mic on first.</span>'; return; }
-  if (!capture) { capture = { frames: [] }; el("takeBtn").textContent = "Stop take"; el("takeOut").innerHTML = '<span class="dim">Recording… sing now.</span>'; return; }
-  const t = analyse(capture.frames); capture = null; el("takeBtn").textContent = "Start take";
-  if (!t) { el("takeOut").innerHTML = '<span class="warn">Too little voice heard. Check mic level.</span>'; return; }
-  const s = S.songs.find(x => x.id === el("takeSong").value);
+async function takeToggle() {
+  if (!capture) { if (!micOn) { await micToggle(); if (!micOn) return; } capture = { frames: [] }; render(); return; }
+  const t = analyse(capture.frames); capture = null;
+  if (!t) { render(); toast("Too little voice heard. Check mic."); return; }
+  const s = cur();
   if (s) { s.takes.push({ d: today(), ...t }); if (s.keyShift === null && t.shift === 0) s.keyShift = 0; save(); }
-  el("takeOut").innerHTML = takeReport(t);
-  if (view !== "today") render();
+  render(); toast(t.inTune === null ? "Take saved" : "Take saved: " + t.inTune + "% in tune");
 }
 
-/* ---------- drone drill ---------- */
+/* ---------- sargam drill ---------- */
 const drillSeq = () => PAT[lv().pat].map(o => [47 + o, SWAR[o % 12] + (o >= 12 ? "'" : "")]);
-let DRILL = [], drill = null;
-function drillStart() {
-  if (!micOn) { el("drillMsg").innerHTML = '<span class="warn">Turn mic on first. Drone on, headphones in.</span>'; return; }
-  DRILL = drillSeq(); const HOLD = lv().hold;
-  drill = { i: 0, res: [], frames: [], left: HOLD };
+let DRILL = [], drill = null, cueNode = null;
+const stopCue = () => { if (cueNode) { cueNode.stop(); cueNode = null; } };
+window.hearScale = async () => { await loadSounds(); drillSeq().forEach((n, i) => playNote(n[0], 0.85, i * 0.9)); };
+async function drillStart() {
+  if (drill) return;
+  if (!micOn) { await micToggle(); if (!micOn) { el("drillMsg").innerHTML = '<span class="bad">Microphone blocked. Allow it in browser, then press Start.</span>'; return; } }
+  await loadSounds();
+  DRILL = drillSeq(); const HOLD = lv().hold, LISTEN = S.speakers ? 1.75 : 0;
+  drill = { i: 0, res: [], frames: [], left: HOLD, listen: LISTEN };
+  const cue = () => { targetMidi = DRILL[drill.i][0]; stopCue(); cueNode = playNote(targetMidi, S.speakers ? 1.5 : HOLD); };
+  cue();
   const step = () => {
     if (!drill) return;
-    drill.left -= 0.25;
+    if (drill.listen > 0) { drill.listen -= 0.25; drill.frames = []; } else drill.left -= 0.25;
     if (drill.left <= 0) {
       const tgt = DRILL[drill.i][0], f = drill.frames.filter(x => x !== null && Math.abs(x - tgt) < 2);
       const pct = f.length ? Math.round(f.filter(x => Math.abs(x - tgt) <= 0.15).length / f.length * 100) : 0;
       const avg = f.length ? Math.round((f.reduce((a, b) => a + b, 0) / f.length - tgt) * 100) : null;
-      drill.res.push({ n: DRILL[drill.i][1], pct, avg }); drill.i++; drill.frames = []; drill.left = HOLD;
+      drill.res.push({ n: DRILL[drill.i][1], pct, avg }); drill.i++; drill.frames = []; drill.left = HOLD; drill.listen = LISTEN;
       if (drill.i >= DRILL.length) {
         const score = Math.round(drill.res.reduce((a, r) => a + r.pct, 0) / drill.res.length);
         S.drills.push({ d: today(), score, lvl: S.level, notes: drill.res }); save();
-        const worst = [...drill.res].sort((a, b) => a.pct - b.pct)[0];
-        el("drillMsg").innerHTML = `Score <b class="${score >= 70 ? "good" : score >= 50 ? "warn" : "bad"}">${score}%</b>. Weakest: <b>${worst.n}</b>${worst.avg === null ? " (not heard)" : `, ${Math.abs(worst.avg)} cents ${worst.avg > 0 ? "sharp" : "flat"}`}. Repeat that note 5 times against drone.`;
-        drill = null; render(); return;
+        drill = null; targetMidi = null; stopCue(); openStep = "drill"; render(); drawMeter(null);
+        toast("Score " + score + "%. Streak " + streak() + " days"); return;
       }
+      cue();
     }
     drillPaint(); setTimeout(step, 250);
   };
   drillPaint(); setTimeout(step, 250);
 }
-listeners.add(m => { if (drill) drill.frames.push(m); });
+listeners.add(m => {
+  if (!drill || drill.listen > 0) return;
+  drill.frames.push(m); const h = el("drillHint"); if (!h) return; const df = m === null ? null : m - DRILL[drill.i][0];
+  h.textContent = df === null ? "Sing now" : Math.abs(df) <= 0.15 ? "Good. Hold it." : df < 0 ? "Go higher ↑" : "Go lower ↓";
+  h.className = "text-lg font-semibold " + (df === null ? "dim" : Math.abs(df) <= 0.15 ? "good" : "bad");
+});
 function drillPaint() {
   const box = el("drillNotes"); if (!box) return;
   if (!drill) DRILL = drillSeq();
-  const lastD = S.drills[S.drills.length - 1], last = lastD && lastD.lvl === S.level ? lastD : null;
+  const lastD = S.drills[S.drills.length - 1], last = lastD && lastD.lvl === S.level && lastD.d === today() ? lastD : null;
   box.innerHTML = DRILL.map((n, i) => {
     const r = drill ? drill.res[i] : last && last.notes[i];
     return `<div class="${drill && drill.i === i ? "now" : ""}"><b>${n[1]}</b>${midiName(n[0])}<br>${r ? `<span class="${r.pct >= 70 ? "good" : r.pct >= 50 ? "warn" : "bad"}">${r.pct}%</span>` : drill && drill.i === i ? Math.ceil(drill.left) + "s" : "–"}</div>`;
   }).join("");
-  if (drill) el("drillMsg").innerHTML = `Hold <b>${DRILL[drill.i][1]}</b> on "aa". Watch needle: stay in green.`;
+  const big = el("drillBig"); if (big) big.textContent = drill ? DRILL[drill.i][1] : "–";
+  if (drill && drill.listen > 0 && el("drillHint")) { el("drillHint").textContent = "Listen…"; el("drillHint").className = "text-lg font-semibold dim"; }
+}
+function drillBody() {
+  const L = lv(), td = S.drills.filter(x => x.d === today() && x.lvl === S.level), last = td[td.length - 1];
+  let res = '<span class="dim text-[13px]">Headphones in. Press Start. Harmonium plays a note; sing "aa" on same note until next one.</span>';
+  if (last) { const best = Math.max(...td.map(x => x.score)), w = [...last.notes].sort((a, b) => a.pct - b.pct)[0];
+    res = `<div class="row items-end"><span class="big ${last.score >= L.pass ? "good" : "bad"}">${last.score}%</span><span>${last.score >= L.pass ? "Pass." : "Pass mark " + L.pass + "%."} <span class="dim">Best today ${best}%.</span></span></div>
+      <div class="mt-1.5">Weakest note: <b>${w.n}</b>${w.avg === null ? " (not heard)" : `, ${Math.abs(w.avg)} cents ${w.avg > 0 ? "too high" : "too low"}`}. Counted for today's streak.</div>`; }
+  return `<div class="row items-end"><div><div class="dim text-xs">SING</div><div class="big" id="drillBig">–</div></div><div id="drillHint" class="text-lg font-semibold"></div></div>
+   <div class="notes mt-3" id="drillNotes"></div>
+   <div class="row mt-3"><button class="btn primary" onclick="drillStart()">${last ? "Sing again" : "Start"}</button><button class="btn" onclick="hearScale()">Hear it first</button>${last ? `<button class="btn" onclick="openStep=null;render()">Next step</button>` : ""}
+   <label class="row dim text-[13px] cursor-pointer"><input type="checkbox" class="!w-auto" ${S.speakers ? "checked" : ""} onchange="S.speakers=this.checked;save()"> No headphones (listen first, then sing)</label></div>
+   <div id="drillMsg" class="mt-3">${res}</div>`;
 }
 
 /* ---------- session ---------- */
@@ -459,18 +504,6 @@ function vGoal() {
      <div class="goalbar mt-1"><i style="width:${Math.round(x.pct * 100)}%"></i><u style="left:${ex}%"></u></div></div>`).join("")}
    <div class="dim text-xs">White line = where you should be today. Tuning bar starts at 46% (measured Nov 2026).</div></div>`;
 }
-function vNext() {
-  const d = today(), L = lv(), first = !S.drills.length && !S.sessions.length;
-  let t, sub, btn;
-  if (first && !micOn) { t = "First time here"; sub = "1. Headphones in. 2. Press Mic on (right panel) and allow microphone. 3. Press Drone B. Then start the drone drill."; btn = `<button class="btn primary" onclick="micToggle().then(render)">Mic on</button>`; }
-  else if (!didVoice(d)) { t = "Next: voice routine"; sub = "10 minutes with video. Humming and warm-up before any singing."; btn = `<a class="btn" href="${YT(L.voice[0])}" target="_blank">Open video</a><button class="btn primary" onclick="tick_('voice')">Done</button>`; }
-  else if (!didDrill(d)) { t = "Next: drone drill"; sub = `${PATNAME[L.pat]}, ${L.hold} s per note. Takes 1 minute.`; btn = `<button class="btn primary" onclick="el('drillNotes').scrollIntoView({block:'center'});drillStart()">Start drill</button>`; }
-  else if (!didGuitar(d)) { t = "Next: guitar"; sub = `One 60-second chord-change count. Target ${L.chg}/min.`; btn = `<button class="btn primary" onclick="go('guitar')">Open guitar</button>`; }
-  else if (!didSongs(d)) { const n = nextSongs(1)[0]; t = "Next: song" + (n ? " · " + esc(n.title) : ""); sub = "One lyric recall, one full run, or one recorded take."; btn = n ? `<button class="btn primary" onclick="open_('${n.id}')">Open song</button>` : ""; }
-  else { t = "All 4 done today"; sub = `Streak ${streak()} days. Optional: run a full session below.`; btn = ""; }
-  return `<div class="card border-accent"><div class="row justify-between"><div class="flex-1 min-w-[220px]"><div class="text-lg font-semibold">${t}</div><div class="dim text-[13px]">${sub}</div></div><div class="row">${btn}</div></div></div>`;
-}
-
 /* ---------- daily tracker ---------- */
 const didDrill = d => S.drills.some(x => x.d === d), didGuitar = d => S.guitar.some(x => x.d === d);
 const didSongs = d => S.songs.some(s => s.recalls.some(r => r.d === d) || s.runs.some(r => r.d === d) || s.takes.some(t => t.d === d));
@@ -490,44 +523,34 @@ function gate() {
 }
 window.tick_ = k => { const d = today(); S.days[d] = S.days[d] || {}; S.days[d][k] = !S.days[d][k]; save(); render(); if (S.days[d][k]) toast(dayScore(d) === 4 ? "Full day. Streak " + streak() : "Ticked. " + dayScore(d) + " of 4 today"); };
 window.levelUp = () => { if (S.level < 12 && !gate().length) { S.level++; save(); render(); toast("Level " + S.level + " unlocked"); } };
-function vTracker() {
-  const d = today(), L = lv(), miss = gate(), st = streak();
-  const item = (ok, label, sub, btn) => `<tr><td class="w-7">${chk(ok)}</td><td><b>${label}</b><div class="dim text-[13px]">${sub}</div></td><td class="text-right">${btn || ""}</td></tr>`;
-  const dots = [...Array(14)].map((_, i) => { const x = addDays(d, i - 13), sc = dayScore(x); return `<span title="${x}: ${sc}/4" style="display:inline-block;width:16px;height:16px;border-radius:4px;margin-right:3px;background:${sc === 4 ? "var(--good)" : kept(x) ? "var(--accent)" : "var(--panel2)"}"></span>`; }).join("");
-  return `<div class="card"><div class="row justify-between"><h2 class="m-0">Daily tracker · Level ${S.level} of 12</h2><span><b class="text-xl ${st ? "good" : "dim"}">${st}</b> <span class="dim">day streak</span></span></div>
-  <table class="mt-2">
-   ${item(didVoice(d), "Voice routine", L.voice.map(v => `<a href="${YT(v)}" target="_blank" class="text-accent">${v}</a>`).join(" · ") + " (opens channel search)", `<button class="btn sm" onclick="tick_('voice')">${didVoice(d) ? "Undo" : "Done"}</button>`)}
-   ${item(didDrill(d), "Drone drill: " + PATNAME[L.pat], `${L.hold} s per note. Pass mark ${L.pass}%. Ticks itself after a drill.`)}
-   ${item(didGuitar(d), "Guitar", `Log one 1-minute change count. Target ${L.chg}/min. Ticks itself.`, `<button class="btn sm" onclick="go('guitar')">Open</button>`)}
-   ${item(didSongs(d), "Songs", "One lyric recall, full run or take on any song. Ticks itself.")}
-  </table>
-  <div class="mt-2.5">${dots}</div>
-  <div class="row mt-2.5 justify-between"><span class="dim text-[13px]">${S.level >= 12 ? "Top level." : miss.length ? "Level " + (S.level + 1) + " locked: " + miss.join(", ") + "." : "Level " + (S.level + 1) + " unlocked."}</span>
-   <span class="row">${dayScore(d) < 2 ? `<button class="btn sm" onclick="tick_('min')">${S.days[d] && S.days[d].min ? "Bad day logged ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !miss.length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</span></div></div>`;
-}
-
 /* ---------- guitar ---------- */
 let gt = null;
 window.gStart = () => { gt = 60; const f = () => { if (gt === null) return; const e = el("gTimer"); if (e) e.textContent = gt > 0 ? gt + " s" : "Stop. Enter count."; if (gt > 0) { gt--; setTimeout(f, 1000); } }; f(); };
-window.gLog = () => { const c = +el("gCount").value; if (!c) return; S.guitar.push({ d: today(), pair: el("gPair").value, count: c, lvl: S.level }); gt = null; save(); render(); toast(c + " changes/min logged"); };
+window.gLog = () => { const c = +el("gCount").value; if (!c) return; S.guitar.push({ d: today(), pair: el("gPair").value.split(" · ")[0], count: c, lvl: S.level }); gt = null; save(); render(); toast(c + " changes/min saved. Streak " + streak() + " days"); };
+const STRUM = [["Down on every beat", "D  D  D  D"], ["Eighths, all down-up", "D U D U D U D U"], ["Old faithful", "D  D U  U D U"], ["Keherwa feel", "D  D U D U D U (accent 1 and 3)"], ["6/8 dadra feel", "D  D U D  D U (count 1-2-3 4-5-6)"], ["Percussive", "D  X U  U X U (X = muted slap)"]];
+window.gb_ = i => { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].g = S.days[d].g || {}; S.days[d].g[i] = !S.days[d].g[i]; if (Object.values(S.days[d].g).filter(Boolean).length >= 3 && !didGuitar(d)) S.guitar.push({ d, pair: "Routine", count: 0, lvl: S.level }); save(); render(); if (S.days[d].g[i]) toast("Block done"); };
 function vGuitar() {
-  const L = lv(), rows = S.guitar.slice(-10).reverse();
+  const L = lv(), d = today(), g = (S.days[d] && S.days[d].g) || {}, wb = 56 + S.level * 6, sb = 64 + S.level * 6, sp = STRUM[Math.min(5, Math.floor((S.level - 1) / 2))], song = nextSongs(1)[0];
   const best = p => Math.max(0, ...S.guitar.filter(x => x.pair === p).map(x => x.count));
-  return `<div class="card"><h2>Guitar · Level ${S.level}</h2><div>${L.g}</div></div>
-  <div class="card"><h2>One-minute changes</h2><div class="dim text-[13px]">Pick a pair. Switch back and forth for 60 seconds. Count only clean changes (every string rings). Target ${L.chg} per minute.</div>
-   <table class="my-2.5">${L.pairs.map(p => `<tr><td><b>${p}</b></td><td class="${best(p) >= L.chg ? "good" : "dim"}">best ${best(p) || "–"}</td></tr>`).join("")}</table>
-   <div class="row"><select id="gPair" class="flex-[2]">${L.pairs.map(p => `<option>${p}</option>`).join("")}</select><button class="btn" onclick="gStart()">Start 60 s</button><b id="gTimer" class="min-w-[110px]"></b>
-   <input id="gCount" type="number" placeholder="count" class="w-[90px]"><button class="btn primary" onclick="gLog()">Log</button></div>
-   ${rows.length ? `<h3>Recent</h3><table>${rows.map(r => `<tr><td>${r.d}</td><td>${r.pair}</td><td>${r.count}/min</td></tr>`).join("")}</table>` : ""}</div>
+  const blk = (i, mins, title, how, extra) => `<div class="border-b border-line last:border-0 py-3"><div class="row items-start"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none cursor-pointer ${g[i] ? "bg-good text-stage" : "bg-panel2"}" onclick="gb_(${i})">${g[i] ? "✓" : i + 1}</span>
+     <div class="flex-1 min-w-[200px]"><b>${title}</b> <span class="dim text-[13px]">${mins} min</span><div class="dim text-[13px]">${how}</div>${extra ? `<div class="row mt-2">${extra}</div>` : ""}</div><button class="btn sm" onclick="gb_(${i})">${g[i] ? "Undo" : "Done"}</button></div></div>`;
+  return `<div class="card"><h2>Guitar routine · Level ${S.level} · about 15 minutes</h2><div class="dim text-[13px]">Five blocks: warm-up, changes, rhythm, technique, song. Same order graded guitar courses use. Three blocks done = guitar ticked for today.</div></div>
+  <div class="card !py-1">
+   ${blk(0, 2, "Finger warm-up", `Frets 1-2-3-4, one finger per fret, string 6 to string 1 and back. One note per click at ${wb} bpm. Every note clean.`, metroBtn(wb))}
+   ${blk(1, 3, "Chord changes", `60 seconds per pair, count clean changes. Target ${L.chg} per minute.`, `<select id="gPair" class="flex-[2] min-w-[130px]">${L.pairs.map(p => `<option>${p}${best(p) ? " · best " + best(p) : ""}</option>`).join("")}</select><button class="btn sm" onclick="gStart()">Start 60 s</button><b id="gTimer" class="min-w-[90px]"></b><input id="gCount" type="number" placeholder="count" class="w-[80px]"><button class="btn sm primary" onclick="gLog()">Save</button>`)}
+   ${blk(2, 3, "Rhythm: " + sp[0], `<span class="font-mono text-ink">${sp[1]}</span><br>On one chord first, then over G–D–Em–C. Strumming hand never stops. ${sb} bpm.`, metroBtn(sb))}
+   ${blk(3, 3, "Technique", L.g, "")}
+   ${blk(4, 4, "Song", song ? `Play chords of <b>${esc(song.title)}</b> with play sheet. Run chord check once.` : "Play any stage-ready song.", song ? `<button class="btn sm" onclick="open_('${song.id}')">Open ${esc(song.title)}</button>` : "")}
+  </div>
   <div class="card"><h2>Barre chord clinic</h2>
-   <div>1. Index on bony outer edge, not soft pad. Roll finger slightly toward nut.<br>2. Index just behind fret wire, not middle of fret.<br>3. Thumb behind neck, opposite middle finger. Not over top.<br>4. Pull elbow toward body; arm weight presses, not thumb squeeze.<br>5. Pick strings one by one. Fix only string that buzzes.<br>6. Squeeze 5 s, release 5 s, 10 reps. Stop when hand hurts.<br>7. Hard on fret 1? Check guitar action at a shop; high nut makes F impossible for anyone.</div></div>
+   <div>1. Index on bony outer edge, not soft pad. Roll finger slightly toward nut.<br>2. Index just behind fret wire, not middle of fret.<br>3. Thumb behind neck, opposite middle finger. Not over top.<br>4. Pull elbow toward body; arm weight presses, not thumb squeeze.<br>5. Pick strings one by one. Fix only string that buzzes.<br>6. Squeeze 5 s, release 5 s, 10 reps. Stop when hand hurts.<br>7. Hard on fret 1? Get guitar action checked at a shop.</div></div>
   <div class="card"><h2>Theory</h2>${LV.map((x, i) => i < S.level ? `<h3>Lesson ${i + 1} · ${x.th[0]}</h3><div>${x.th[1]}</div>` : `<h3 class="opacity-50">Lesson ${i + 1} · ${x.th[0]} · unlocks at level ${i + 1}</h3>`).join("")}</div>`;
 }
 /* ---------- requests ---------- */
 const norm = t => t.toLowerCase().replace(/[^a-z0-9]/g, "");
 window.reqAdd = () => { const t = el("rTitle").value.trim(); if (!t) return; S.requests.push({ d: today(), title: t, event: el("rEvent").value, knew: el("rKnew").value }); save(); render(); toast("Request logged"); el("rTitle").focus(); };
 window.reqUndo = () => { const r = S.requests.pop(); if (r) { save(); render(); toast("Removed: " + r.title); } };
-window.reqToSet = t => { S.songs.push({ id: "s" + Date.now(), title: t, from: "", set: "Requests", keyShift: null, lyrics: "", chords: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); save(); render(); };
+window.reqToSet = t => { S.songs.push({ id: "s" + Date.now(), title: t, from: "", set: "Requests", keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); save(); render(); };
 function vRequests() {
   const m = {}; S.requests.forEach(r => { const k = norm(r.title); m[k] = m[k] || { title: r.title, n: 0, miss: 0, ev: {} }; m[k].n++; if (r.knew === "no") m[k].miss++; m[k].ev[r.event] = 1; });
   const top = Object.values(m).sort((a, b) => b.n - a.n), total = S.requests.length, hit = S.requests.filter(r => r.knew !== "no").length;
@@ -551,50 +574,50 @@ window.gigFind = () => {
 };
 window.gigOpen = id => {
   gigSong = id; const s = S.songs.find(x => x.id === id); if (!s) return;
-  const c = s.chords.trim() ? capoPlan(s.chords, s.keyShift || 0) : null;
-  el("gigSheet").innerHTML = `<div class="card"><div class="row justify-between"><h2 class="text-2xl m-0">${esc(s.title)}</h2>${pill(s)}</div>
-   ${c ? `<div class="accent text-accent text-lg my-2">${c.capo ? "Capo " + c.capo : "No capo"} · ${esc(c.shapes)}</div>` : '<div class="dim my-2">No chords saved.</div>'}
-   ${s.notes ? `<div class="dim">${esc(s.notes)}</div>` : ""}
-   <div class="drill stage mt-2">${s.lyrics.trim() ? esc(s.lyrics) : "No lyrics saved for this song."}</div></div>`;
+  const cl = chordList(s.sheet), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null;
+  el("gigSheet").innerHTML = `<div class="card"><div class="row justify-between"><h2 class="text-2xl m-0">${esc(s.title)}</h2><span class="text-accent text-lg font-bold">${c ? (c.capo ? "Capo " + c.capo : "No capo") : ""}</span></div>
+   ${s.notes ? `<div class="dim mt-1">${esc(s.notes)}</div>` : ""}
+   <div class="drill stage mt-2">${s.sheet.trim() ? sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0)) : "No song sheet saved for this song."}</div></div>`;
 };
 function vMenu() {
   const ok = S.songs.filter(s => status(s) >= 2);
   return `<div class="row noprint mb-3"><button class="btn primary" onclick="window.print()">Print menu</button><span class="dim text-[13px]">Lists memorised and stage-ready songs only. Put on tables or send to host before event.</span></div>
   <div class="card"><h2 class="text-[22px]">Song requests</h2><div class="dim">Pick a song. Tell me the name.</div>
-  ${["Warm", "Retro", "Party", "Requests"].map(set => { const l = ok.filter(s => s.set === set); return l.length ? `<h3>${set === "Requests" ? "More favourites" : set === "Warm" ? "Romantic" : set === "Retro" ? "Old is gold" : "Dance"}</h3><div class="columns-2">${l.map(s => `<div>${esc(s.title)}</div>`).join("")}</div>` : ""; }).join("") || '<div class="dim mt-2.5">No memorised songs yet.</div>'}</div>`;
+  ${["Warm", "Retro", "Party", "Punjabi", "Trending", "Requests"].map(set => { const l = ok.filter(s => s.set === set); return l.length ? `<h3>${{ Requests: "More favourites", Warm: "Romantic", Retro: "Old is gold", Party: "Dance", Punjabi: "Punjabi", Trending: "New hits" }[set]}</h3><div class="columns-2">${l.map(s => `<div>${esc(s.title)}</div>`).join("")}</div>` : ""; }).join("") || '<div class="dim mt-2.5">No memorised songs yet.</div>'}</div>`;
 }
-/* ---------- tools ---------- */
-const TOOLS = [
- ["Now: practice", [
-  ["Moises", "https://moises.ai", "Freemium", "Removes vocals from any song, changes key and speed. Make a karaoke track in your key for every setlist song."],
-  ["Riyaz", "https://riyazapp.com", "Freemium", "Indian vocal practice app with pitch feedback on sargam and songs. Phone companion to this tool."],
-  ["Ultimate Guitar", "https://www.ultimate-guitar.com", "Freemium", "Chords for most Bollywood songs. Copy chords into song page here; tool moves them to your key."],
-  ["Chordify", "https://chordify.net", "Freemium", "Detects chords from a YouTube song when no chord sheet exists. Check by ear; detection makes mistakes."],
-  ["JustinGuitar", "https://www.justinguitar.com", "Free", "Structured guitar course. Use its barre chord and strumming lessons with Guitar levels 3–6."],
-  ["Jacobs Vocal Academy", "https://www.youtube.com/results?search_query=Jacobs+Vocal+Academy", "Free", "Daily warm-up and exercise videos. Linked from Daily tracker by level."]]],
- ["From first gigs: get booked", [
-  ["Google Business Profile", "https://business.google.com", "Free", "Shows you on Google Search and Maps for \"live singer in Gurgaon\". Add photos, videos, reviews after each gig. Most skipped tool."],
-  ["StarClinch artist profile", "https://starclinch.com", "Check terms", "Indian booking marketplace. Register as artist to receive enquiries. Read commission terms before accepting."],
-  ["WedMeGood vendor listing", "https://www.wedmegood.com", "Check terms", "Wedding vendor directory. Useful from wedding season, after you have 3 videos and reviews."],
-  ["District", "https://www.district.in", "Free to browse", "Lists NCR live music nights and open mics. Use weekly to find stages and venue names to contact."],
-  ["WhatsApp Business", "https://business.whatsapp.com", "Free", "Catalogue with showreel, rate card and quick replies. Hosts in India book on WhatsApp."],
-  ["Canva", "https://www.canva.com", "Freemium", "Gig posters, rate card, request menu design, one-page artist profile."]]],
- ["From first gigs: content", [
-  ["Edits", "https://www.instagram.com", "Free", "Instagram's video editor, already on your Mac. Cut one 30-second clip per gig."],
-  ["Instagram professional account", "https://www.instagram.com", "Free", "Insights on saves, shares, reach by city. Check NCR share of audience monthly."],
-  ["YouTube Studio", "https://studio.youtube.com", "Free", "Full gig songs and Shorts. Search traffic lasts longer than Reels."],
-  ["Linktree", "https://linktr.ee", "Freemium", "One link in bio: booking WhatsApp, showreel, latest song."]]],
- ["From first release: music business", [
-  ["Spotify for Artists", "https://artists.spotify.com", "Free", "Pitch each single to editors before release. Listener cities and sources."],
-  ["IPRS", "https://www.iprs.org", "Membership fee", "Collects songwriter royalties in India, including from live venues. Register original songs."],
-  ["SubmitHub", "https://www.submithub.com", "Pay per pitch", "Pitch songs to playlist curators and blogs. Set a small fixed budget per single."],
-  ["Chartmetric", "https://chartmetric.com", "Freemium", "Tracks playlists, charts and audience across platforms. Useful only after 3+ releases."],
-  ["Bandsintown for Artists", "https://artists.bandsintown.com", "Free", "Lists your public gigs; followers get alerts. Add once you play ticketed or café shows."]]]
-];
-window.tool_ = n => { S.tools[n] = !S.tools[n]; save(); render(); };
+/* ---------- tools (built in) ---------- */
+const STR = [[40, "6", "E"], [45, "5", "A"], [50, "4", "D"], [55, "3", "G"], [59, "2", "B"], [64, "1", "E"]];
+listeners.add(m => {
+  const b = el("tuNote"); if (!b || m === null) return;
+  const st = STR.reduce((a, x) => Math.abs(x[0] - m) < Math.abs(a[0] - m) ? x : a), c = Math.round((m - st[0]) * 100), ok = Math.abs(c) <= 5;
+  b.textContent = "String " + st[1] + " · " + st[2]; el("tuMsg").textContent = Math.abs(c) > 150 ? "Far from any string" : ok ? "In tune" : c < 0 ? "Too low: tighten" : "Too high: loosen";
+  el("tuMsg").className = "text-lg font-semibold " + (ok ? "good" : "bad"); el("tuNeedle").style.left = Math.max(2, Math.min(98, 50 + c)) + "%";
+});
+let player = { a: null, b: null };
+window.plFile = f => { if (!f) return; const a = el("plAudio"); a.src = URL.createObjectURL(f); a.preservesPitch = true; player = { a: null, b: null }; el("plName").textContent = f.name; };
+window.plRate = v => { el("plAudio").playbackRate = v / 100; el("plRateTxt").textContent = v + "% speed"; };
+window.plMark = k => { const a = el("plAudio"); player[k] = a.currentTime; if (player.a !== null && player.b !== null && player.b <= player.a) player.b = null; el("plLoop").textContent = player.a === null ? "No loop" : "Loop " + fmt(Math.floor(player.a)) + " → " + (player.b === null ? "…" : fmt(Math.floor(player.b))); };
+window.plClear = () => { player = { a: null, b: null }; el("plLoop").textContent = "No loop"; };
+window.plTick = a => { if (player.a !== null && player.b !== null && a.currentTime >= player.b) a.currentTime = player.a; };
+window.key_play = m => loadSounds().then(() => playNote(m, 1.6));
 function vTools() {
-  return `<div class="card"><h2>Tool kit</h2><div class="dim">Set up tools only when their phase starts. More tools now = less practice. Costs change: check price before paying.</div></div>` +
-  TOOLS.map(g => `<div class="card"><h2>${g[0]}</h2><table>${g[1].map(t => `<tr><td class="w-7 cursor-pointer" onclick="tool_('${t[0]}')">${chk(S.tools[t[0]])}</td><td><a href="${t[1]}" target="_blank"><b>${t[0]}</b></a> <span class="pill">${t[2]}</span><div class="dim text-[13px]">${t[3]}</div></td><td class="text-right"><button class="btn sm" onclick="tool_('${t[0]}')">${S.tools[t[0]] ? "Set up ✓" : "Mark set up"}</button></td></tr>`).join("")}</table></div>`).join("");
+  const bpm = (S.bpm = S.bpm || 80);
+  return `<div class="card"><h2>Guitar tuner</h2><div class="dim text-[13px]">Mic on, pluck one open string. Standard tuning E A D G B E.</div>
+    <div class="row items-end mt-2.5"><div class="big !text-[32px]" id="tuNote">Pluck a string</div><div id="tuMsg" class="text-lg font-semibold dim"></div></div>
+    <div class="cents"><i id="tuNeedle"></i></div>
+    <div class="row">${STR.map(x => `<button class="btn sm" onclick="key_play(${x[0]})">Hear ${x[1]} · ${x[2]}</button>`).join("")}${micOn ? "" : `<button class="btn sm primary" onclick="micToggle().then(render)">Mic on</button>`}</div></div>
+  <div class="card"><h2>Metronome</h2><div class="row"><button class="btn" onclick="S.bpm=Math.max(40,S.bpm-4);metro&&metro_(0);save();render()">−</button><span class="big !text-[32px] min-w-[90px] text-center">${bpm}</span><button class="btn" onclick="S.bpm=Math.min(200,S.bpm+4);metro&&metro_(0);save();render()">+</button><span class="dim">bpm</span>
+    <button class="btn primary" onclick="metro_(${bpm})">${metro && metro.bpm === bpm ? "Stop" : "Start"}</button><span class="dim text-[13px]">High click = beat 1 of 4.</span></div></div>
+  <div class="card"><h2>Harmonium · Sa = B</h2><div class="dim text-[13px] mb-2">Tap a swar to hear it. Tanpura button is in Live voice panel.</div>
+    <div class="row">${[...Array(18)].map((_, i) => `<button class="btn sm ${[1, 3, 6, 8, 10].includes(i % 12) ? "!bg-ink !text-stage" : ""}" onclick="key_play(${47 + i})">${SWAR[i % 12]}${i >= 12 ? "'" : ""}</button>`).join("")}</div></div>
+  <div class="card"><h2>Slow-down player</h2><div class="dim text-[13px] mb-2">Load a song file from this laptop. Slow it without changing pitch, loop a hard line. File never leaves your browser.</div>
+    <div class="row"><input type="file" accept="audio/*" class="flex-1" onchange="plFile(this.files[0])"><span id="plName" class="dim text-[13px]"></span></div>
+    <audio id="plAudio" controls class="w-full mt-2.5" ontimeupdate="plTick(this)"></audio>
+    <div class="row mt-2.5"><input type="range" min="50" max="100" step="5" value="100" class="flex-1 min-w-[160px] !p-0" oninput="plRate(this.value)"><span id="plRateTxt" class="min-w-[90px]">100% speed</span>
+    <button class="btn sm" onclick="plMark('a')">Loop start</button><button class="btn sm" onclick="plMark('b')">Loop end</button><button class="btn sm" onclick="plClear()">Clear</button><span id="plLoop" class="dim text-[13px]">No loop</span></div></div>
+  <div class="card"><h2>Not built in</h2><div class="dim text-[13px] mb-2">Two jobs this tool cannot do. Use these.</div>
+    <div><a href="https://moises.ai" target="_blank"><b>Moises</b></a> <span class="dim">removes vocals and changes key of a recording. Export file, load it in Slow-down player.</span></div>
+    <div class="mt-1.5"><a href="https://www.ultimate-guitar.com" target="_blank"><b>Ultimate Guitar</b></a> <span class="dim">has lyrics with chords. Copy, paste into Song sheet box on a song page.</span></div></div>`;
 }
 /* ---------- gig log ---------- */
 window.gigAdd = () => { const w = el("ggWhere").value.trim(); if (!w) return; S.gigs.push({ d: el("ggDate").value || today(), where: w, type: el("ggType").value, paid: +el("ggPaid").value || 0 }); save(); render(); toast("Stage " + S.gigs.length + " of 40 logged"); };
@@ -618,42 +641,127 @@ function capoPlan(text, shift) {
 }
 window.__capo = capoPlan;
 
+/* ---------- song sheet ---------- */
+const CHTOK = /^[A-G][#b♯♭]?(?:maj|min|dim|aug|sus|add|m|M)?[0-9]*(?:sus[24]?|add[0-9]+)?(?:\/[A-G][#b♯♭]?)?$/;
+const isChordLine = l => { const t = l.replace(/[()|,\-]/g, " ").trim().split(/\s+/).filter(Boolean); return t.length > 0 && t.every(x => CHTOK.test(x)); };
+const lyr = s => (s.sheet || "").split("\n").filter(l => !isChordLine(l)).map(l => l.replace(/\[[^\]]+\]/g, "")).join("\n").replace(/\n{3,}/g, "\n\n");
+function chordList(sheet) {
+  const out = []; (sheet || "").split("\n").forEach(l => { const src = isChordLine(l) ? l.replace(/[()|,\-]/g, " ").split(/\s+/) : (l.match(/\[([^\]]+)\]/g) || []).map(x => x.slice(1, -1)); src.forEach(c => { if (c && CHTOK.test(c) && !out.includes(c)) out.push(c); }); });
+  return out;
+}
+const tr1 = (c, n) => trans(c + " ", n).trim();
+function sheetHTML(sheet, n) {
+  return sheet.split("\n").map(l => isChordLine(l) ? `<span class="text-accent font-bold">${esc(trans(l, n))}</span>` : esc(l.replace(/\[([^\]]+)\]/g, (m, c) => CHTOK.test(c) ? "[" + tr1(c, n) + "]" : m))).join("\n");
+}
+/* ---------- chord detection (Goertzel chroma, own code) ---------- */
+let hann = null;
+function detectChord(buf, sr) {
+  const N = buf.length; let rms = 0; for (let i = 0; i < N; i++) rms += buf[i] * buf[i];
+  if (Math.sqrt(rms / N) < 0.008) return null;
+  if (!hann || hann.length !== N) { hann = new Float32Array(N); for (let i = 0; i < N; i++) hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)); }
+  const c = new Float32Array(12);
+  for (let m = 40; m <= 84; m++) {
+    const k = 2 * Math.cos(2 * Math.PI * 440 * Math.pow(2, (m - 69) / 12) / sr); let s1 = 0, s2 = 0;
+    for (let i = 0; i < N; i++) { const s0 = buf[i] * hann[i] + k * s1 - s2; s2 = s1; s1 = s0; }
+    c[m % 12] += Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - k * s1 * s2)) * (m < 64 ? 1 : 0.6);
+  }
+  const tot = c.reduce((a, b) => a + b, 0) || 1; let best = null;
+  for (let r = 0; r < 12; r++) for (const mi of [0, 1]) {
+    const sc = (c[r] * 1.2 + c[(r + 7) % 12] + c[(r + (mi ? 3 : 4)) % 12] - 0.6 * c[(r + (mi ? 4 : 3)) % 12]) / tot;
+    if (!best || sc > best.sc) best = { sc, name: SH[r] + (mi ? "m" : "") };
+  }
+  return best.sc > 0.55 ? best : null;
+}
+window.__chord = detectChord;
+const pcOf = n => { const m = n.match(/^([A-G])([#b♯♭]?)/); if (!m) return -1; const a = m[2] === "♯" ? "#" : m[2] === "♭" ? "b" : m[2]; return a === "b" ? FL[m[1] + a] : SH.indexOf(m[1] + a); };
+function chordMatch(heard, want) {
+  if (pcOf(heard) !== pcOf(want.split("/")[0])) return false;
+  if (/sus|dim|aug|5$/.test(want)) return true;
+  return /^[A-G][#b♯♭]?m(?!aj)/.test(want) === /m$/.test(heard);
+}
+let cc = null;
+window.ccStart = async () => {
+  if (cc) return ccStop(false);
+  if (!micOn) { await micToggle(); if (!micOn) return; }
+  const s = cur(), cl = chordList(s.sheet), c = capoPlan(cl.join(" "), s.keyShift || 0);
+  cc = { list: cl.map(x => ({ shape: tr1(x, (s.keyShift || 0) - c.capo), sound: tr1(x, s.keyShift || 0) })), i: 0, ok: [], heard: "–", hit: 0 };
+  cc.t = setInterval(ccTick, 200); render();
+};
+function ccTick() {
+  analyser2.getFloatTimeDomainData(buf2); const d = detectChord(buf2, ac.sampleRate);
+  cc.heard = d ? d.name : "–"; cc.hit = d && chordMatch(d.name, cc.list[cc.i].sound) ? cc.hit + 1 : 0;
+  if (cc.hit >= 3) { cc.ok[cc.i] = true; cc.i++; cc.hit = 0; if (cc.i >= cc.list.length) return ccStop(true); }
+  ccPaint();
+}
+window.ccSkip = () => { cc.ok[cc.i] = false; cc.i++; cc.hit = 0; if (cc.i >= cc.list.length) ccStop(true); else ccPaint(); };
+function ccStop(done) {
+  clearInterval(cc.t); const n = cc.ok.filter(Boolean).length, tot = cc.list.length; cc = null;
+  if (done) { const s = cur(); s.chordChecks = s.chordChecks || []; s.chordChecks.push({ d: today(), ok: n, total: tot }); S.guitar.push({ d: today(), pair: "Chord check · " + s.title, count: 0, lvl: S.level }); save(); }
+  render(); if (done) toast(n + " of " + tot + " chords heard right");
+}
+function ccPaint() {
+  const b = el("ccBox"); if (!b || !cc) return;
+  b.innerHTML = `<div class="row">${cc.list.map((x, i) => `<span class="pill !text-sm !px-3 !py-1 ${cc.ok[i] === true ? "s3" : cc.ok[i] === false ? "s1" : i === cc.i ? "s2" : ""}">${esc(x.shape)}${cc.ok[i] === true ? " ✓" : cc.ok[i] === false ? " ✗" : ""}</span>`).join("")}</div>
+   <div class="row items-end mt-3"><div><div class="dim text-xs">STRUM NOW</div><div class="big">${esc(cc.list[cc.i].shape)}</div></div><div><div class="dim text-xs">TOOL HEARS (real pitch)</div><div class="text-2xl font-bold ${cc.hit ? "good" : ""}">${esc(cc.heard)}</div><div class="dim text-xs">wants ${esc(cc.list[cc.i].sound)}</div></div><button class="btn sm" onclick="ccSkip()">Skip</button></div>`;
+}
+/* ---------- metronome ---------- */
+let metro = null;
+window.metro_ = bpm => {
+  ac = ac || new AudioContext(); ac.resume();
+  const same = metro && metro.bpm === bpm; if (metro) { clearInterval(metro.t); metro = null; }
+  if (!same && bpm) { metro = { bpm, next: ac.currentTime + 0.1, n: 0 }; metro.t = setInterval(() => { while (metro && metro.next < ac.currentTime + 0.1) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = metro.n % 4 === 0 ? 1500 : 1000; g.gain.setValueAtTime(0.25, metro.next); g.gain.exponentialRampToValueAtTime(0.001, metro.next + 0.05); o.connect(g); g.connect(ac.destination); o.start(metro.next); o.stop(metro.next + 0.06); metro.next += 60 / metro.bpm; metro.n++; } }, 25); }
+  render();
+};
+const metroBtn = bpm => `<button class="btn sm ${metro && metro.bpm === bpm ? "primary" : ""}" onclick="metro_(${bpm})">${metro && metro.bpm === bpm ? "Stop" : "Metronome " + bpm}</button>`;
+
 /* ---------- views ---------- */
 const el = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function render() {
-  el("nav").innerHTML = [["today", "Today"], ["setlist", "Setlist"], ["guitar", "Guitar"], ["requests", "Requests"], ["gig", "Gig mode"], ["tools", "Tools"], ["progress", "Progress"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
+  el("nav").innerHTML = [["today", "Today"], ["setlist", "Songs"], ["guitar", "Guitar"], ["tools", "Tools"], ["gig", "Gig night"], ["progress", "Progress"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
   el("chips").innerHTML = `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
-  const sel = el("takeSong"), cur = sel.value;
-  sel.innerHTML = '<option value="">Free practice (not saved)</option>' + S.songs.map(s => `<option value="${s.id}">${esc(s.title)}</option>`).join("");
-  sel.value = openSong || cur || "";
-  el("main").innerHTML = view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() : view === "menu" ? vMenu() : view === "tools" ? vTools() : vToday();
+  el("main").innerHTML = view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : vToday();
   if (view === "gig") gigFind();
-  drillPaint();
+  drillPaint(); if (cc) ccPaint();
 }
-window.go = v => { view = v; openSong = null; render(); };
-window.open_ = id => { view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); };
+const leave = () => { if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; };
+window.go = v => { leave(); view = v; openSong = null; render(); };
+window.open_ = id => { leave(); view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); };
 
+let openStep = null;
+window.step_ = k => { openStep = openStep === k ? null : k; render(); };
 function vToday() {
-  const n = readyCount(), v = verdict(n), songs = nextSongs(2);
-  const songRows = songs.map(s => `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b> <span class="dim">${esc(s.from)}</span></td><td>${s.set}</td><td>${pill(s)}</td></tr>`).join("");
-  let body;
-  if (!sess) body = `<div class="row"><button class="btn primary" onclick="sessStart(50)">Start 50-minute session</button><button class="btn" onclick="sessStart(120)">Start 2-hour Saturday session</button></div>`;
-  else body = PLANS[sess.mins].map((p, i) => `<div class="step ${i === sess.i ? "active" : i < sess.i ? "done" : ""}"><div class="n">${i + 1}</div><div class="flex-1"><b>${p[1]}</b> <span class="dim">${p[0]} min</span><div class="dim">${p[2]}</div>
-      ${i === sess.i ? `<div class="row mt-2"><span class="big text-[28px]" id="sessTimer">${fmt(sess.left)}</span><button class="btn sm" onclick="sess.on=!sess.on;render()">${sess.on ? "Pause" : "Resume"}</button><button class="btn sm primary" onclick="sessNext()">${i === PLANS[sess.mins].length - 1 ? "Finish" : "Next"}</button></div>` : ""}</div></div>`).join("");
-  return vNext() + vTracker() + `<div class="card"><h2>Today · ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</h2>
-    <div class="${v[0]} mb-2.5">${n} of ${GOAL} songs stage-ready. ${v[1]}</div>${body}</div>
-  <div class="card"><h2>Songs for today</h2><table>${songRows || '<tr><td class="good">All songs stage-ready. Do a full run-through.</td></tr>'}</table></div>
-  <div class="card"><h2>Drone drill · ${PATNAME[lv().pat]}</h2><div class="dim text-[13px] mb-2.5">Hold each note ${lv().hold} seconds on "aa". Score = share of time within ±15 cents. Pass mark ${lv().pass}%.</div>
-    <div class="notes" id="drillNotes"></div><div class="row mt-2.5"><button class="btn primary" onclick="drillStart()">Start drill</button><span id="drillMsg" class="dim"></span></div></div>`;
+  const d = today(), L = lv(), st = streak(), sc = dayScore(d), miss = gate(), songs = nextSongs(2), lastChg = S.guitar.filter(x => x.d === d).slice(-1)[0];
+  const steps = [
+    ["voice", didVoice(d), "Warm up", "10 minutes. Hum first, then follow one video.",
+      `<div class="row">${L.voice.map(v => `<a class="btn" href="${YT(v)}" target="_blank">Video: ${v}</a>`).join("")}<button class="btn primary" onclick="tick_('voice')">${didVoice(d) ? "Undo" : "I did it"}</button></div>`],
+    ["drill", didDrill(d), "Sing sargam with harmonium", `${PATNAME[L.pat]}. Harmonium plays each note for ${L.hold} seconds. You match it.`, drillBody()],
+    ["guitar", didGuitar(d), "Guitar: 1 minute", `Switch between two chords for 60 seconds. Count clean changes. Target ${L.chg}.`,
+      `<div class="row"><select id="gPair" class="flex-[2] min-w-[140px]">${L.pairs.map(p => `<option>${p}</option>`).join("")}</select><button class="btn" onclick="gStart()">Start 60 s</button><b id="gTimer" class="min-w-[110px]"></b><input id="gCount" type="number" placeholder="count" class="w-[90px]"><button class="btn primary" onclick="gLog()">Save</button></div>
+       ${lastChg ? `<div class="mt-2">Saved today: <b class="${lastChg.count >= L.chg ? "good" : "warn"}">${lastChg.count}/min</b> on ${lastChg.pair}. Counted for today's streak.</div>` : ""}<div class="mt-2"><button class="btn sm primary" onclick="go('guitar')">Full 15-minute guitar routine</button></div>`],
+    ["songs", didSongs(d), "Songs", "Open one. Do a lyric recall or a full run.",
+      `<div class="row">${songs.map(s => `<button class="btn" onclick="open_('${s.id}')">${esc(s.title)} ${pill(s)}</button>`).join("") || '<span class="good">All songs stage-ready.</span>'}<button class="btn sm" onclick="go('setlist')">All songs</button></div>`]
+  ];
+  const active = openStep || (steps.find(x => !x[1]) || [null])[0];
+  const dots = [...Array(14)].map((_, i) => { const x = addDays(d, i - 13), n = dayScore(x); return `<span title="${x}: ${n} of 4" class="inline-block w-4 h-4 rounded mr-1 ${n === 4 ? "bg-good" : kept(x) ? "bg-accent" : "bg-panel2"}"></span>`; }).join("");
+  return `<div class="card"><div class="row justify-between items-start"><div><div class="dim text-[13px]">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</div>
+     <div class="text-2xl font-bold">${sc === 4 ? "Done for today" : sc + " of 4 done"}</div><div class="dim text-[13px]">${sc >= 2 || kept(d) ? "Today counts for your streak." : "Do any 2 steps to keep streak."}</div></div>
+     <div class="text-right"><div class="big text-accent">${st}</div><div class="dim text-[13px]">day streak</div></div></div>
+     <div class="mt-3">${dots}</div><div class="dim text-xs mt-1">Last 14 days. Green = all 4 steps. Purple = streak kept.</div></div>
+  <div class="card !py-1">${steps.map((x, i) => `<div class="border-b border-line last:border-0 py-3">
+     <div class="row cursor-pointer" onclick="step_('${x[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${x[1] ? "bg-good text-stage" : active === x[0] ? "bg-accent text-onaccent" : "bg-panel2"}">${x[1] ? "✓" : i + 1}</span>
+       <div class="flex-1"><b>${x[2]}</b><div class="dim text-[13px]">${x[3]}</div></div><span class="${x[1] ? "good" : "dim"} text-[13px]">${x[1] ? "Done" : active === x[0] ? "" : "Open"}</span></div>
+     ${active === x[0] ? `<div class="mt-3 sm:ml-9">${x[4]}</div>` : ""}</div>`).join("")}</div>
+  <div class="card"><div class="row justify-between"><div><b>Level ${S.level} of 12</b><div class="dim text-[13px]">${S.level >= 12 ? "Top level." : miss.length ? "Next level needs: " + miss.join(", ") + "." : "Next level unlocked."}</div></div>
+     <div class="row">${sc < 2 ? `<button class="btn sm" onclick="tick_('min')">${S.days[d] && S.days[d].min ? "Bad day saved ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !miss.length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</div></div></div>`;
 }
 let setQ = "", setF = -1;
 const setMatch = s => (setF < 0 || status(s) === setF) && (!setQ || norm(s.title + s.from).includes(norm(setQ)));
 window.setRefresh = () => { render(); const i = el("setQ"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
 function vSetlist() {
-  const sets = ["Warm", "Retro", "Party", "Requests"];
+  const sets = ["Warm", "Retro", "Party", "Punjabi", "Trending", "Requests"];
   return `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[130px]" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-  <div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button><span class="dim text-[13px]">Requests set = hook and first verse only. Memorised is enough there.</span></div>` + sets.map(set => `<div class="card"><h2>${set === "Requests" ? "Request bank (hook only)" : set + " set"} <span class="dim font-normal text-[13px]">${S.songs.filter(s => s.set === set && status(s) >= (set === "Requests" ? 2 : 3)).length} of ${S.songs.filter(s => s.set === set).length} ready</span></h2><table><tr><th>Song</th><th>Key</th><th>Clean runs</th><th>Last tuning</th><th>Status</th></tr>${S.songs.filter(s => s.set === set && setMatch(s)).map(s => {
+  <div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button><span class="dim text-[13px]">Requests set = hook and first verse only.</span><a class="btn" href="https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg" target="_blank">Spotify Top 50 India</a><span class="dim text-[13px]">Check monthly; add 2 new hits to Trending.</span></div>` + sets.map(set => `<div class="card"><h2>${set === "Requests" ? "Request bank (hook only)" : set + " set"} <span class="dim font-normal text-[13px]">${S.songs.filter(s => s.set === set && status(s) >= (set === "Requests" ? 2 : 3)).length} of ${S.songs.filter(s => s.set === set).length} ready</span></h2><table><tr><th>Song</th><th>Key</th><th>Clean runs</th><th>Last tuning</th><th>Status</th></tr>${S.songs.filter(s => s.set === set && setMatch(s)).map(s => {
     const t = s.takes[s.takes.length - 1];
     return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b><br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
   }).join("")}</table></div>`).join("") +
@@ -661,35 +769,37 @@ function vSetlist() {
 }
 window.addSong = () => {
   const t = el("nTitle").value.trim(); if (!t) return;
-  S.songs.push({ id: "s" + Date.now(), title: t, from: el("nFrom").value.trim(), set: el("nSet").value, keyShift: null, lyrics: "", chords: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null });
+  S.songs.push({ id: "s" + Date.now(), title: t, from: el("nFrom").value.trim(), set: el("nSet").value, keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null });
   save(); render(); toast("Added: " + t);
 };
 function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
-  const t = s.takes[s.takes.length - 1];
-  const lv = ["Full text", "First letters", "First word", "Blind"];
-  const drillBox = !s.lyrics.trim() ? '<div class="dim">Paste lyrics below first.</div>' :
-    `<div class="row mb-2">${lv.map((l, i) => `<button class="btn sm ${ld.level === i ? "primary" : ""}" onclick="ld.level=${i};ld.reveal=false;render()">${l}</button>`).join("")}</div>
-     <div class="drill">${esc(ld.reveal ? s.lyrics : mask(s.lyrics, ld.level))}</div>
+  const t = s.takes[s.takes.length - 1], L = lyr(s), cl = chordList(s.sheet), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null, lc = (s.chordChecks || []).slice(-1)[0];
+  const lvn = ["Full text", "First letters", "First word", "Blind"];
+  const drillBox = !L.trim() ? '<div class="dim">Paste song sheet first.</div>' :
+    `<div class="row mb-2">${lvn.map((l, i) => `<button class="btn sm ${ld.level === i ? "primary" : ""}" onclick="ld.level=${i};ld.reveal=false;render()">${l}</button>`).join("")}</div>
+     <div class="drill">${esc(ld.reveal ? L : mask(L, ld.level))}</div>
      <div class="row mt-2"><button class="btn sm" onclick="ld.reveal=!ld.reveal;render()">${ld.reveal ? "Hide" : "Check answer"}</button><span class="dim">Sing it aloud, then rate:</span>
      <button class="btn sm" onclick="rate_('forgot')">Forgot lines</button><button class="btn sm" onclick="rate_('shaky')">Shaky</button><button class="btn sm primary" onclick="rate_('clean')">Clean</button></div>
      <div class="dim text-xs mt-1.5">${s.due ? "Next lyric review: " + s.due + ". " : ""}Memorised = two clean Blind recalls in a row.</div>`;
-  return `<div class="card"><div class="row justify-between"><div><button class="btn sm" onclick="go('setlist')">← Setlist</button></div>${pill(s)}</div>
+  return `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
     <h2 class="text-[22px] mt-2.5">${esc(s.title)}</h2><div class="dim">${esc(s.from)} · ${s.set} set</div>
-    <h3>Stage-ready needs</h3>
-    <div>${chk(status(s) >= 2)} Lyrics memorised &nbsp; ${chk(s.keyShift !== null)} Key chosen &nbsp; ${chk(status(s) === 3)} 3 clean full runs in a row</div>
+    <div class="mt-2.5">${chk(status(s) >= 2)} Lyrics memorised &nbsp; ${chk(s.keyShift !== null)} Key chosen &nbsp; ${chk(status(s) === 3)} 3 clean full runs in a row</div>
     <div class="mt-2.5 text-accent font-semibold">Next step: ${nextStep(s)}</div></div>
+  ${s.sheet.trim() ? `<div class="card"><div class="row justify-between"><h2 class="m-0">Play sheet · ${c ? (c.capo ? "capo fret " + c.capo : "no capo") : "no chords found"}</h2><span class="dim text-[13px]">${s.keyShift ? (s.keyShift > 0 ? "+" : "") + s.keyShift + " semitones from original" : "original key"}</span></div>
+    <div class="drill mt-2.5 !max-h-[460px]">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0))}</div>
+    ${c ? `<h3>Chord check (guitar only, no singing)</h3><div id="ccBox">${cc ? "" : `<div class="row">${cl.map(x => `<span class="pill !text-sm !px-3 !py-1">${esc(tr1(x, (s.keyShift || 0) - c.capo))}</span>`).join("")}</div>`}</div>
+    <div class="row mt-2.5"><button class="btn primary" onclick="ccStart()">${cc ? "Stop" : "Start chord check"}</button><span class="dim text-[13px]">${cc ? "Strum each chord 4 times, slowly." : lc ? `Last check ${lc.d}: ${lc.ok} of ${lc.total} chords right.` : "Tool listens and ticks each chord it hears right. Tune guitar first (Tools tab)."}</span></div>` : ""}</div>` : ""}
   <div class="card"><h2>Lyric drill</h2>${drillBox}</div>
   <div class="card"><h2>Full runs</h2><div class="dim text-[13px]">Standing, start to end, no reading, no restart. Clean = no lost lyric, no stopped line.</div>
-    <div class="row mt-2"><button class="btn primary" onclick="run_(true)">Log clean run</button><button class="btn" onclick="run_(false)">Log run with mistakes</button>
+    <div class="row mt-2"><button class="btn primary" onclick="run_(true)">Save clean run</button><button class="btn" onclick="run_(false)">Save run with mistakes</button>
     <span class="dim">${s.runs.length} runs, ${s.runs.filter(r => r.clean).length} clean</span></div></div>
-  <div class="card"><h2>Key</h2><div class="row"><span>Semitones from original:</span><select class="w-[110px]" onchange="key_(this.value)"><option value="">not set</option>${[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(k => `<option value="${k}" ${s.keyShift === k ? "selected" : ""}>${k > 0 ? "+" + k : k}</option>`).join("")}</select></div>
-    <div class="dim text-[13px] mt-1.5">Find it: sing hook with original track in headphones, use Record a take on right, follow advice.</div>
+  <div class="card"><h2>Key and tuning (voice)</h2><div class="row"><span>Semitones from original:</span><select class="w-[110px]" onchange="key_(this.value)"><option value="">not set</option>${[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(k => `<option value="${k}" ${s.keyShift === k ? "selected" : ""}>${k > 0 ? "+" + k : k}</option>`).join("")}</select></div>
+    <div class="row mt-2.5"><button class="btn primary" onclick="takeToggle()">${capture ? "Stop and check" : "Check my key and tuning"}</button><span class="dim text-[13px]">${capture ? "Listening… sing the hook now." : "Play original track in headphones, press button, sing hook, press again."}</span></div>
     ${t ? `<h3>Last take · ${t.d}</h3>` + takeReport(t) : ""}</div>
-  <div class="card"><h2>Lyrics</h2><textarea id="fLyrics" placeholder="Paste lyrics here. Stays on this laptop only." onchange="fld('lyrics',this.value)">${esc(s.lyrics)}</textarea>
-    <h3>Chords</h3><textarea id="fChords" class="min-h-[70px]" placeholder="Paste chords in ORIGINAL key, chords only (example: G D Em C). Tool moves them to your key and picks capo." onchange="fld('chords',this.value)">${esc(s.chords)}</textarea>
-    ${s.chords.trim() ? (() => { const c = capoPlan(s.chords, s.keyShift || 0); return `<h3>In your key (${s.keyShift ? (s.keyShift > 0 ? "+" : "") + s.keyShift + " semitones" : "original key"})</h3><div class="drill">${esc(c.real)}</div><h3>Easiest way: ${c.capo ? "capo fret " + c.capo : "no capo"}, play these shapes${c.hard ? " (" + c.hard + " barre or hard chords left)" : ""}</h3><div class="drill">${esc(c.shapes)}</div>`; })() : ""}
-    <h3>Notes</h3><textarea class="min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></div>`;
+  <div class="card"><h2>Song sheet</h2><div class="dim text-[13px] mb-2">Copy lyrics with chords from a chord site and paste here, in ORIGINAL key. Chords above lines or [G] inside lines both work. Stays in this browser only.</div>
+    <textarea class="!min-h-[220px]" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line" onchange="fld('sheet',this.value)">${esc(s.sheet)}</textarea>
+    <h3>Notes</h3><textarea class="!min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></div>`;
 }
 const chk = ok => ok ? '<span class="good">✓</span>' : '<span class="dim">○</span>';
 const cur = () => S.songs.find(x => x.id === openSong);
@@ -697,7 +807,7 @@ window.rate_ = r => rate(cur(), r);
 window.run_ = c => { cur().runs.push({ d: today(), clean: c }); save(); render(); toast(c ? "Clean run logged: " + cleanStreak(cur()) + " in a row" : "Run logged. Clean streak reset"); };
 const cleanStreak = s => { let n = 0; for (let i = s.runs.length - 1; i >= 0 && s.runs[i].clean; i--) n++; return n; };
 function nextStep(s) {
-  if (!s.lyrics.trim()) return "Paste lyrics below.";
+  if (!lyr(s).trim()) return "Paste song sheet below (lyrics with chords).";
   if (s.keyShift === null) return "Find key: sing hook with original track in headphones, press Start take.";
   if (status(s) < 2) return "Lyric drill until two clean Blind recalls in a row.";
   if (status(s) === 2) return s.set === "Requests" ? "Hook memorised. Enough for request bank." : `Full runs: ${Math.min(3, cleanStreak(s))} of 3 clean in a row.`;
@@ -705,13 +815,14 @@ function nextStep(s) {
 }
 window.key_ = v => { cur().keyShift = v === "" ? null : +v; save(); render(); };
 window.fld = (k, v) => { cur()[k] = v; save(); if (k !== "notes") render(); };
+const _render0 = () => { if (cc) ccPaint(); };
 
 function vProgress() {
   const n = readyCount(), v = verdict(n), counts = [0, 1, 2, 3].map(i => S.songs.filter(s => status(s) === i).length);
   const wk = addDays(today(), -6), mins = S.sessions.filter(x => x.d >= wk).reduce((a, x) => a + x.minutes, 0);
   const dr = S.drills.slice(-14), takes = S.songs.flatMap(s => s.takes.map(t => ({ ...t, title: s.title }))).filter(t => t.inTune !== null).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 8);
   const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
-  return vGoal() + vGigs() + `<div class="card"><h2>Gig readiness</h2><div class="row items-end"><span class="big">${Math.round(n * SONG_MIN)}</span><span class="dim">of 90 minutes stage-ready</span></div>
+  return vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div><div class="card"><h2>Gig readiness</h2><div class="row items-end"><span class="big">${Math.round(n * SONG_MIN)}</span><span class="dim">of 90 minutes stage-ready</span></div>
     <div class="bar my-2.5"><i style="width:${Math.min(100, n / GOAL * 100)}%"></i></div><div class="${v[0]}">${v[1]}</div>
     <div class="row mt-2.5">${STATUS.map((s, i) => `<span class="pill s${i}">${s}: ${counts[i]}</span>`).join("")}</div></div>
   <div class="card"><h2>This week</h2><table>
@@ -723,7 +834,7 @@ function vProgress() {
 }
 const ENTER = { rTitle: "reqAdd", nTitle: "addSong", nFrom: "addSong", ggWhere: "gigAdd", ggPaid: "gigAdd", gCount: "gLog" };
 document.addEventListener("keydown", e => { if (e.key === "Enter" && ENTER[e.target.id]) window[ENTER[e.target.id]](); });
-el("micBtn").onclick = () => micToggle().then(() => { el("micBtn").classList.toggle("primary", !micOn); if (view === "today") render(); }); el("droneBtn").onclick = droneToggle; el("takeBtn").onclick = takeToggle;
+el("micBtn").onclick = () => micToggle().then(() => { el("micBtn").classList.toggle("primary", !micOn); if (view === "today") render(); }); el("droneBtn").onclick = droneToggle;
 el("themeBtn").onclick = () => setTheme(true); setTheme(false); load();
 </script>
 </body>
