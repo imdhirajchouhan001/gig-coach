@@ -198,6 +198,7 @@ async function load() {
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
   volPaint(); render();
+  try { const r = await fetch("refs.json"); if (r.ok) { BUILT = await r.json(); if (view === "lesson") lsPaint(); } } catch (e) {}
 }
 let saveT = null, hasServer = false;
 if ("serviceWorker" in navigator && location.protocol !== "file:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
@@ -1177,9 +1178,12 @@ let ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
 const STEP = 0.5, med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
 const pcDiff = (a, b) => { let d = (a - b) % 12; if (d > 6) d -= 12; if (d < -6) d += 12; return d; };
 const lsTime = () => { try { return lsPlayer && lsPlayer.getCurrentTime ? lsPlayer.getCurrentTime() : null; } catch (e) { return null; } };
-const refKnown = id => { const r = (S.ref || {})[id]; if (!r) return 0; return Math.ceil(r.n.filter(x => x !== null).length / r.n.length * 100); };
+let BUILT = {};
+const refOf = id => { const a = (S.ref || {})[id], b = BUILT[id]; if (!a) return b || null; if (!b) return a; return { n: a.n.map((x, k) => x ? x : (b.n[k] !== undefined && b.n[k] !== null ? b.n[k] : x)) }; };
+window.refDownload = () => { const out = {}; LESSONS.forEach(L => { const r = refOf(L[0]); if (r) out[L[0]] = r; }); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })); a.download = "refs.json"; a.click(); toast("Saved refs.json to Downloads"); };
+const refKnown = id => { const r = refOf(id); if (!r) return 0; return Math.ceil(r.n.filter(x => x !== null).length / r.n.length * 100); };
 function refAt(t) {
-  if (t === null || !ls) return []; const i = Math.floor(t / STEP), r = (S.ref || {})[LESSONS[ls.i][0]], out = [];
+  if (t === null || !ls) return []; const i = Math.floor(t / STEP), r = refOf(LESSONS[ls.i][0]), out = [];
   for (let k = i - 1; k <= i + 1; k++) { const live = ls.cap[k]; if (live && live.length >= 3) out.push(med(live)); else if (r && r.n[k]) out.push(r.n[k]); }
   return out;
 }
@@ -1219,7 +1223,7 @@ function lsPaint() {
   const b = el("lsBtn"), h = el("lsHear"); if (b) b.textContent = ls && ls.t0 ? "⏸ Pause" : "▶ Microphone on and play";
   lsMapPaint(); const cb = el("capBtn"), cs = el("capState"), id = ls ? LESSONS[ls.i][0] : null;
   if (cb) cb.textContent = cap ? "Stop hearing video" : "Let tool hear this video";
-  if (cs && id) { const k = refKnown(id); cs.innerHTML = capMsg ? `<span class="warn">${capMsg}</span>` : cap ? '<span class="good font-semibold">Tool hears video now. It learns notes while video plays.</span>' : k ? `Video notes learned: <b>${k}%</b> of this video. Your notes are checked against them.` : "Video notes not learned yet. Score shows only how steady your notes are."; }
+  if (cs && id) { const k = refKnown(id); cs.innerHTML = capMsg ? `<span class="warn">${capMsg}</span>` : cap ? '<span class="good font-semibold">Tool hears video now. It learns notes while video plays.</span>' : k ? `Video notes learned: <b>${k}%</b> of this video${BUILT[id] ? " (built into tool)" : ""}. Your notes are checked against them. ${k >= 90 && !BUILT[id] ? '<a class="underline cursor-pointer" onclick="refDownload()">Save notes file</a>' : ""}` : "Video notes not learned yet. Score shows only how steady your notes are."; }
   if (h && !(ls && ls.t0)) { h.textContent = micErr ? "Microphone is blocked. Video plays, but no score." : "Best with headphones. On speaker, tool removes video sound from microphone, but not perfectly."; h.className = micErr ? "bad" : "dim"; }
 }
 window.lsToggle = async () => { if (!lsPlayer || !lsPlayer.playVideo) { toast("Video is still loading. Or press play on video itself."); return; } if (ls && ls.t0) { lsPlayer.pauseVideo(); return; } if (!micOn) await micToggle(); lsPlayer.playVideo(); lsPaint(); };
