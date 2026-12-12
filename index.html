@@ -538,7 +538,7 @@ const BLOCKS = [
   ["study", "Listen to the original songs", 45, "Play originals of songs you are learning. Only listen. No singing."]
 ];
 const blockSec = (d, k) => { const x = S.days[d] || {}, t = x.t || {}; return (t[k] || 0) + (bt && bt.key === k && d === today() ? Math.round((Date.now() - bt.t0) / 1000) : 0)
-  + (k === "check" ? (S.checks || []).filter(c => c.d === d).length * 120 : k === "voice" ? (x.voiceMin || 0) * 60 : k === "riyaz" ? (x.rzSec || 0) + (rz && d === today() ? Math.round((Date.now() - rz.t0) / 1000) : 0) : k === "songs" ? S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) : 0); };
+  + (k === "check" ? (S.checks || []).filter(c => c.d === d).length * 120 : k === "voice" ? (x.voiceMin || 0) * 60 : k === "riyaz" ? (x.rzSec || 0) + (rz && d === today() ? Math.round((Date.now() - rz.t0) / 1000) : 0) : k === "songs" ? S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) + (pa && pa.t0 && d === today() ? Math.round((Date.now() - pa.t0) / 1000) : 0) : 0); };
 const blockDone = (d, k) => blockSec(d, k) >= BLOCKS.find(b => b[0] === k)[2] * 60;
 const dayScore = d => BLOCKS.filter(b => blockDone(d, b[0])).length;
 const dayMin = d => Math.round(BLOCKS.reduce((a, b) => a + blockSec(d, b[0]), 0) / 60);
@@ -550,7 +550,7 @@ window.bt_ = (k, dest) => {
   if (bt) stop();
   bt = { key: k, t0: Date.now() }; if (dest) go(dest); else render();
 };
-setInterval(() => { const rc = el("rzClock"); if (rc) rc.innerHTML = rzClock(); if ((bt || rz) && view === "today" && !vc && document.activeElement.tagName !== "INPUT") render(); if (!bt) return; const t = fmt(Math.round((Date.now() - bt.t0) / 1000)); document.querySelectorAll(".btClock").forEach(e => e.textContent = t); }, 1000);
+setInterval(() => { document.querySelectorAll("[data-clock]").forEach(e => e.innerHTML = stepClock(e.dataset.clock)); if ((bt || rz) && view === "today" && !vc && document.activeElement.tagName !== "INPUT") render(); if (!bt) return; const t = fmt(Math.round((Date.now() - bt.t0) / 1000)); document.querySelectorAll(".btClock").forEach(e => e.textContent = t); }, 1000);
 function streak() { let d = today(), n = 0; if (!kept(d)) d = addDays(d, -1); while (kept(d)) { n++; d = addDays(d, -1); } return n; }
 function gate() {
   const d7 = [...Array(7)].map((_, i) => addDays(today(), -i)), L = lv(), miss = [];
@@ -959,13 +959,16 @@ function rzStop() {
   clearInterval(rz.t); { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].rzSec = (S.days[d].rzSec || 0) + Math.round((Date.now() - rz.t0) / 1000); save(); } const tot = rz.tot, sc = tot ? Math.round(rz.ok / tot * 100) : 0; rz = null; targetMidi = null; drawMeter(null);
   if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); showScore("Sa Re Ga with tabla", sc, sc >= 70 ? "Goal reached. Next time go 5 faster or pick harder notes." : sc >= 50 ? "Close. Do same notes again tomorrow at same speed." : "Go slower: lower speed by 10 and pick Slow."); }
 }
-function rzClock() {
-  const need = BLOCKS.find(q => q[0] === "riyaz")[2] * 60, done = blockSec(today(), "riyaz"), left = Math.max(0, need - done), pct = Math.min(100, done / need * 100), acc = stepAcc(today(), "riyaz");
+function stepClock(k) {
+  const b = BLOCKS.find(q => q[0] === k), need = b[2] * 60, done = blockSec(today(), k), left = Math.max(0, need - done), pct = Math.min(100, done / need * 100), acc = stepAcc(today(), k);
+  const run = (bt && bt.key === k) || (k === "riyaz" && rz) || (k === "songs" && pa) || (k === "check" && vc);
   const box = (l, v, c) => `<div><div class="dim text-xs">${l}</div><div class="text-2xl font-bold ${c}">${v}</div></div>`;
-  return `<div class="grid grid-cols-4 gap-3">${box("MUST DO", fmt(need), "")}${box("DONE", fmt(done), rz ? "text-accent" : "")}${box("LEFT", left ? fmt(left) : "Done ✓", left ? "" : "good")}${box("ACCURACY TODAY", acc === null ? "–" : acc + "%", accCls(acc))}</div>
+  const hint = run ? "Clock is running." : k === "riyaz" ? "Clock starts by itself when you press Start riyaz." : k === "songs" ? "Clock runs by itself while you record a song." : k === "check" ? "Each voice test counts as 2 minutes." : "Press Start clock when you begin.";
+  return `<div class="grid ${acc === undefined ? "grid-cols-3" : "grid-cols-4"} gap-3">${box("MUST DO", fmt(need), "")}${box("DONE", fmt(done), run ? "text-accent" : "")}${box("LEFT", left ? fmt(left) : "Done ✓", left ? "" : "good")}${acc === undefined ? "" : box("ACCURACY TODAY", acc === null ? "–" : acc + "%", accCls(acc))}</div>
     <div class="h-3 rounded-full bg-panel2 overflow-hidden mt-2"><div class="h-full rounded-full ${left ? "bg-accent" : "bg-good"}" style="width:${pct}%"></div></div>
-    <div class="dim text-[13px] mt-1">${rz ? "Clock is running. It stops when you press Stop." : "Clock starts by itself when you press Start riyaz."}</div>`;
+    <div class="dim text-[13px] mt-1">${hint}</div>`;
 }
+const clockBox = k => `<div data-clock="${k}">${stepClock(k)}</div>`;
 function rzPaint() {
   const n = el("rzNotes"); if (!n) return;
   [...n.children].forEach((c, i) => c.classList.toggle("now", !!(rz && rz.cur && rz.cur.idx === i)));
@@ -984,7 +987,7 @@ function vRiyaz() {
       <button class="btn primary !text-lg !px-6 !py-3" onclick="rzToggle()">${rz ? "Stop" : "Start riyaz"}</button>
       <div><div class="text-lg font-semibold" id="rzTurn"></div><div class="dim text-[13px]">${rz ? "" : "Use headphones. Harmonium plays notes with tabla. You sing same notes."}</div></div></div>
       <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">accuracy now</div></div></div>
-    <div class="mt-4" id="rzClock">${rzClock()}</div>
+    <div class="mt-4">${clockBox("riyaz")}</div>
     <div class="row mt-3"><span class="dim text-[13px]">Speed</span><button class="btn sm" onclick="rzSet('bpm',${Math.max(40, z.bpm - 5)})">−</button><b class="min-w-[70px] text-center text-lg">${z.bpm} bpm</b><button class="btn sm" onclick="rzSet('bpm',${Math.min(240, z.bpm + 5)})">+</button>
       <span class="dim text-[13px] ml-3">Sa</span>${sel("sa", [43, 44, 45, 46, 47, 48, 49, 50].map(m => [m, NOTE[m % 12] + (m === 47 ? " (yours)" : "")]), "w-[120px]")}</div>
     ${last ? `<div class="mt-2.5">Last round today: <b class="${last.score >= 70 ? "good" : last.score >= 50 ? "warn" : "bad"}">${last.score}%</b> right notes. Counted for today (${streak()} days).</div>` : ""}</div>
@@ -1010,7 +1013,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 function render() {
   el("nav").innerHTML = [["today", "Today"], ["riyaz", "Riyaz"], ["setlist", "Songs"], ["progress", "Progress"], ["more", "More"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
   el("chips").innerHTML = (bt ? `<span class="chip !bg-accent !text-onaccent" onclick="bt_()" title="Stop timer">■ ${BLOCKS.find(b => b[0] === bt.key)[1]} <b class="btClock !text-onaccent">0:00</b></span>` : "") + `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
-  el("main").innerHTML = scoreCard() + (view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
+  el("main").innerHTML = scoreCard() + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
   if (view === "gig") gigFind();
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
@@ -1035,7 +1038,8 @@ function vToday() {
   <div class="card !py-1"><div class="row justify-end dim text-xs pt-2"><span>bar = time done of time you must do · accuracy = how right you were</span></div>${BLOCKS.map((b, i) => { const sec = blockSec(d, b[0]), done = sec >= b[2] * 60, on = next && next[0] === b[0], open = openStep ? openStep === b[0] : on, run = bt && bt.key === b[0];
     return `<div class="border-b border-line last:border-0 py-3"><div class="row cursor-pointer" onclick="step_('${b[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${done ? "bg-good text-stage" : on ? "bg-accent text-onaccent" : "bg-panel2"}">${done ? "✓" : i + 1}</span>
        <div class="flex-1 min-w-0"><b>${b[1]}</b>${stepMeter(d, b[0])}${open ? `<div class="dim text-[13px] mt-1.5">${b[3]}</div>` : ""}</div></div>
-     ${open ? `<div class="row mt-3 sm:ml-9">${act[b[0]]()}</div>` : ""}</div>`; }).join("")}</div>
+     ${open ? `<div class="sm:ml-9 mt-3">${clockBox(b[0])}</div><div class="row mt-3 sm:ml-9">${act[b[0]]()}</div>` : ""}</div>`; }).join("")}</div>
+  <div class="card"><div class="row justify-between"><div><b>End of day report</b><div class="dim text-[13px]">What you did today, and 3 things to improve tomorrow.</div></div><button class="btn primary" onclick="go('report')">Open report</button></div></div>
   <div class="card"><b>Rules</b><div class="dim text-[13px]">Do steps in this order. Singing is 2 hours in total; other 3 hours rest your voice. Take 10 minutes off after each singing step. Throat hurts: skip singing steps. One day off each week.</div>
     <div class="row mt-2"><span class="dim text-[13px]">I start when:</span><input class="flex-1 min-w-[200px]" placeholder="When I finish dinner, I open Gig Coach and press Record" value="${esc(S.plan || "")}" onchange="S.plan=this.value.trim();save()">${mins < 60 ? `<button class="btn sm" onclick="tick_('min')">${(S.days[d] || {}).min ? "Bad day saved ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !gate().length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</div></div>`;
 }
@@ -1069,7 +1073,7 @@ function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
   const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div>
-    <div class="mt-3"><div class="dim text-[13px]">Singing songs today</div>${stepMeter(today(), "songs")}</div></div>`;
+    <div class="mt-3"><div class="dim text-[13px] mb-1">Sing songs with guitar · today</div>${clockBox("songs")}</div></div>`;
   const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="fld('sheet',el('sheetTa').value);toast('Saved in this browser')">Save lyrics and chords</button><span class="dim text-[13px]">Stays saved after you close the page.</span></div>`;
   if (!s.sheet.trim()) return head + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
@@ -1121,6 +1125,31 @@ window.key_ = v => { cur().keyShift = v === "" ? null : +v; save(); render(); };
 window.fld = (k, v) => { cur()[k] = v; save(); if (k !== "notes") render(); };
 const _render0 = () => { if (cc) ccPaint(); };
 
+function improveList(d) {
+  const q = dayStats(d), c = lastCheck(d), out = [], y = addDays(d, -1), ya = dayAcc(y), a = dayAcc(d);
+  const short = BLOCKS.map(b => ({ b, miss: b[2] - Math.floor(blockSec(d, b[0]) / 60) })).filter(x => x.miss > 0).sort((m, n) => n.miss - m.miss);
+  if (c && c.inTune < 70) out.push(["Voice test " + c.inTune + "%. Goal 70%.", "Tomorrow: sing each note long and steady with tanpura on. Do not rush to next note."]);
+  if (!c) out.push(["No voice test today.", "Tomorrow: do it first. It takes 1 minute and gives your daily number."]);
+  if (q.rs !== null && q.rs < 70) out.push(["Sa Re Ga accuracy " + q.rs + "%. Goal 70%.", "Tomorrow: lower speed by 10 and pick Slow. Listen to harmonium note first, then sing."]);
+  if (q.ch !== null && q.ch < 70) out.push(["Right chords in songs " + q.ch + "%. Goal 70%.", "Tomorrow: play chord changes of that song without singing for 10 minutes, slowly."]);
+  if (q.ky !== null && q.ky < 80) out.push(["Right notes in songs " + q.ky + "%. Goal 80%.", "Tomorrow: sing song once with tanpura and no guitar, then add guitar."]);
+  short.slice(0, 2).forEach(x => out.push([x.b[1] + ": " + x.miss + " min short.", blockSec(d, x.b[0]) ? "Tomorrow: finish full " + x.b[2] + " minutes." : "Tomorrow: do not skip this step."]));
+  if (ya !== null && a !== null && a < ya) out.push(["Accuracy fell from " + ya + "% to " + a + "%.", "Check sleep, water and warm-up. Tired voice sings flat."]);
+  return out.slice(0, 3);
+}
+function vReport() {
+  const d = today(), y = addDays(d, -1), m = dayMin(d), ym = dayMin(y), a = dayAcc(d), ya = dayAcc(y), imp = improveList(d);
+  const best = BLOCKS.map(b => ({ b, acc: stepAcc(d, b[0]), full: blockSec(d, b[0]) >= b[2] * 60 }));
+  const good = best.filter(x => x.full).map(x => x.b[1]), top = best.filter(x => typeof x.acc === "number").sort((p, q) => q.acc - p.acc)[0];
+  const arrow = (n, o, unit) => o === null || n === null ? "" : ` <span class="${n >= o ? "good" : "bad"}">${n >= o ? "▲" : "▼"} ${Math.abs(n - o)}${unit}</span> <span class="dim">than yesterday</span>`;
+  return `<div class="card"><div class="row justify-between"><h2 class="m-0">End of day report</h2><button class="btn sm" onclick="go('today')">Back to Today</button></div>
+    <div class="dim text-[13px] mb-3">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</div>${twoBig(d)}
+    <div class="text-[13px] mt-2">Time:${ym ? arrow(m, ym, " min") : ' <span class="dim">no data for yesterday</span>'} · Accuracy:${arrow(a, ya, "%") || ' <span class="dim">nothing to compare yet</span>'}</div></div>
+  <div class="card"><h2>Each step today</h2>${BLOCKS.map((b, i) => `<div class="py-2 border-b border-line last:border-0"><b>${i + 1}. ${b[1]}</b>${stepMeter(d, b[0])}</div>`).join("")}</div>
+  <div class="card"><h2>What went well</h2>${m ? `<div>${good.length ? "Finished in full: " + good.join(", ") + "." : "No step finished in full yet."}${top ? " Best accuracy: " + top.b[1] + ", " + top.acc + "%." : ""}</div>` : "<div>No practice recorded today.</div>"}</div>
+  <div class="card !border-accent"><h2>Improve tomorrow</h2>${imp.length ? imp.map((x, i) => `<div class="py-2 border-b border-line last:border-0"><b>${i + 1}. ${x[0]}</b><div>${x[1]}</div></div>`).join("") : "<div>All goals reached today. Repeat same plan tomorrow.</div>"}
+    <div class="dim text-xs mt-2">These tips come from this tool's simple rules on your numbers. They are not a teacher's judgement.</div></div>`;
+}
 function vProgress() {
   const n = readyCount(), v = verdict(n), counts = [0, 1, 2, 3].map(i => S.songs.filter(s => status(s) === i).length);
   const wk = addDays(today(), -6), mins = S.sessions.filter(x => x.d >= wk).reduce((a, x) => a + x.minutes, 0);
