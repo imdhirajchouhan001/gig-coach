@@ -550,7 +550,7 @@ window.bt_ = (k, dest) => {
   if (bt) stop();
   bt = { key: k, t0: Date.now() }; if (dest) go(dest); else render();
 };
-setInterval(() => { if ((bt || rz) && view === "today" && !vc && document.activeElement.tagName !== "INPUT") render(); if (!bt) return; const t = fmt(Math.round((Date.now() - bt.t0) / 1000)); document.querySelectorAll(".btClock").forEach(e => e.textContent = t); }, 1000);
+setInterval(() => { const rc = el("rzClock"); if (rc) rc.innerHTML = rzClock(); if ((bt || rz) && view === "today" && !vc && document.activeElement.tagName !== "INPUT") render(); if (!bt) return; const t = fmt(Math.round((Date.now() - bt.t0) / 1000)); document.querySelectorAll(".btClock").forEach(e => e.textContent = t); }, 1000);
 function streak() { let d = today(), n = 0; if (!kept(d)) d = addDays(d, -1); while (kept(d)) { n++; d = addDays(d, -1); } return n; }
 function gate() {
   const d7 = [...Array(7)].map((_, i) => addDays(today(), -i)), L = lv(), miss = [];
@@ -959,6 +959,13 @@ function rzStop() {
   clearInterval(rz.t); { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].rzSec = (S.days[d].rzSec || 0) + Math.round((Date.now() - rz.t0) / 1000); save(); } const tot = rz.tot, sc = tot ? Math.round(rz.ok / tot * 100) : 0; rz = null; targetMidi = null; drawMeter(null);
   if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); showScore("Sa Re Ga with tabla", sc, sc >= 70 ? "Goal reached. Next time go 5 faster or pick harder notes." : sc >= 50 ? "Close. Do same notes again tomorrow at same speed." : "Go slower: lower speed by 10 and pick Slow."); }
 }
+function rzClock() {
+  const need = BLOCKS.find(q => q[0] === "riyaz")[2] * 60, done = blockSec(today(), "riyaz"), left = Math.max(0, need - done), pct = Math.min(100, done / need * 100), acc = stepAcc(today(), "riyaz");
+  const box = (l, v, c) => `<div><div class="dim text-xs">${l}</div><div class="text-2xl font-bold ${c}">${v}</div></div>`;
+  return `<div class="grid grid-cols-4 gap-3">${box("MUST DO", fmt(need), "")}${box("DONE", fmt(done), rz ? "text-accent" : "")}${box("LEFT", left ? fmt(left) : "Done ✓", left ? "" : "good")}${box("ACCURACY TODAY", acc === null ? "–" : acc + "%", accCls(acc))}</div>
+    <div class="h-3 rounded-full bg-panel2 overflow-hidden mt-2"><div class="h-full rounded-full ${left ? "bg-accent" : "bg-good"}" style="width:${pct}%"></div></div>
+    <div class="dim text-[13px] mt-1">${rz ? "Clock is running. It stops when you press Stop." : "Clock starts by itself when you press Start riyaz."}</div>`;
+}
 function rzPaint() {
   const n = el("rzNotes"); if (!n) return;
   [...n.children].forEach((c, i) => c.classList.toggle("now", !!(rz && rz.cur && rz.cur.idx === i)));
@@ -977,7 +984,7 @@ function vRiyaz() {
       <button class="btn primary !text-lg !px-6 !py-3" onclick="rzToggle()">${rz ? "Stop" : "Start riyaz"}</button>
       <div><div class="text-lg font-semibold" id="rzTurn"></div><div class="dim text-[13px]">${rz ? "" : "Use headphones. Harmonium plays notes with tabla. You sing same notes."}</div></div></div>
       <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">accuracy now</div></div></div>
-    <div class="mt-3"><div class="dim text-[13px]">Today</div>${stepMeter(today(), "riyaz")}</div>
+    <div class="mt-4" id="rzClock">${rzClock()}</div>
     <div class="row mt-3"><span class="dim text-[13px]">Speed</span><button class="btn sm" onclick="rzSet('bpm',${Math.max(40, z.bpm - 5)})">−</button><b class="min-w-[70px] text-center text-lg">${z.bpm} bpm</b><button class="btn sm" onclick="rzSet('bpm',${Math.min(240, z.bpm + 5)})">+</button>
       <span class="dim text-[13px] ml-3">Sa</span>${sel("sa", [43, 44, 45, 46, 47, 48, 49, 50].map(m => [m, NOTE[m % 12] + (m === 47 ? " (yours)" : "")]), "w-[120px]")}</div>
     ${last ? `<div class="mt-2.5">Last round today: <b class="${last.score >= 70 ? "good" : last.score >= 50 ? "warn" : "bad"}">${last.score}%</b> right notes. Counted for today (${streak()} days).</div>` : ""}</div>
