@@ -114,6 +114,8 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
       </div>
       <div class="flex items-center gap-2 text-xs dim mt-1"><span class="w-[62px]">Mic level</span><div class="flex-1 h-2 rounded-full bg-panel2 overflow-hidden"><i id="micLvl" class="block h-full rounded-full bg-bad" style="width:0%"></i></div></div>
       <div class="dim text-xs">Red = too quiet, tool cannot hear you. Green = good.</div>
+      <label class="flex items-center gap-2 text-[13px] mt-1"><span class="w-[62px]">Mic boost</span><input id="boostIn" type="range" min="1" max="12" step="1" value="4" class="flex-1 !p-0" oninput="boost_(this.value)"><span id="boostTxt" class="dim w-8 text-right">4×</span></label>
+      <div class="dim text-xs">Hum at your normal distance. Drag right until bar turns green.</div>
       <div class="cents"><i id="needle"></i></div>
       <div class="row dim justify-between text-xs"><span>flat</span><span id="centsTxt">0 cents</span><span>sharp</span></div>
       <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
@@ -266,7 +268,7 @@ const sa = () => (S && S.rz && S.rz.sa) || 47;
 const midiSwar = m => SWAR[(((m - sa()) % 12) + 12) % 12];
 
 let ac = null, analyser = null, micOn = false, buf = null, timer = null, capture = null, drone = null;
-let micErr = false, micStream = null, targetMidi = null, analyser2 = null, buf2 = null;
+let micGain = null, micErr = false, micStream = null, targetMidi = null, analyser2 = null, buf2 = null;
 const hist = []; // recent midi values (or null)
 const listeners = new Set();
 async function micToggle() {
@@ -276,7 +278,7 @@ async function micToggle() {
     await ac.resume();
     const stream = micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: S.echo !== false, noiseSuppression: false, autoGainControl: S.echo !== false } });
     analyser = ac.createAnalyser(); analyser.fftSize = 2048;
-    const src = ac.createMediaStreamSource(stream); src.connect(analyser); analyser2 = ac.createAnalyser(); analyser2.fftSize = 16384; src.connect(analyser2); buf2 = new Float32Array(16384);
+    const src0 = ac.createMediaStreamSource(stream), src = micGain = ac.createGain(); micGain.gain.value = S.mboost || 4; src0.connect(micGain); src.connect(analyser); analyser2 = ac.createAnalyser(); analyser2.fftSize = 16384; src.connect(analyser2); buf2 = new Float32Array(16384);
     buf = new Float32Array(analyser.fftSize);
     micOn = true; el("micBtn").textContent = "Mic off";
     timer = setInterval(tick, 40);
@@ -285,7 +287,7 @@ async function micToggle() {
 function tick() {
   analyser.getFloatTimeDomainData(buf);
   let lv = 0; for (let i = 0; i < buf.length; i += 4) lv += buf[i] * buf[i]; lv = Math.sqrt(lv / (buf.length / 4));
-  const ml = el("micLvl"); if (ml) { ml.style.width = Math.min(100, Math.sqrt(lv) * 220) + "%"; ml.className = "block h-full rounded-full " + (lv < 0.003 ? "bg-bad" : lv < 0.02 ? "bg-warn" : "bg-good"); }
+  const ml = el("micLvl"); if (ml) { ml.style.width = Math.min(100, Math.sqrt(lv) * 220) + "%"; ml.className = "block h-full rounded-full " + (lv < 0.003 ? "bg-bad" : lv < 0.008 ? "bg-warn" : "bg-good"); }
   const hz = detectPitch(buf, ac.sampleRate);
   onPitch(hz ? hzToMidi(hz) : null);
 }
@@ -329,7 +331,8 @@ const VB = {}, volOf = k => { const v = (S.vol || {})[k]; return v === undefined
 function bus(k) { if (!VB[k]) { VB[k] = ac.createGain(); VB[k].gain.value = volOf(k) / 80; VB[k].connect(ac.destination); } return VB[k]; }
 window.vol_ = (k, v) => { S.vol = S.vol || {}; S.vol[k] = +v; if (VB[k]) VB[k].gain.value = v / 80; const e = el("vol_" + k); if (e) e.textContent = v; save(); };
 window.echo_ = async on => { S.echo = on; save(); if (micOn) { await micToggle(); await micToggle(); } toast(on ? "Speaker sound removal is on" : "Speaker sound removal is off"); };
-function volPaint() { const ec = el("echoIn"); if (ec) ec.checked = S.echo !== false; ["tan", "harm", "tabla"].forEach(k => { const i = el("volIn_" + k), e = el("vol_" + k); if (i) i.value = volOf(k); if (e) e.textContent = volOf(k); }); }
+window.boost_ = v => { S.mboost = +v; if (micGain) micGain.gain.value = +v; const e = el("boostTxt"); if (e) e.textContent = v + "×"; save(); };
+function volPaint() { const bi = el("boostIn"), bt2 = el("boostTxt"); if (bi) bi.value = S.mboost || 4; if (bt2) bt2.textContent = (S.mboost || 4) + "×"; const ec = el("echoIn"); if (ec) ec.checked = S.echo !== false; ["tan", "harm", "tabla"].forEach(k => { const i = el("volIn_" + k), e = el("vol_" + k); if (i) i.value = volOf(k); if (e) e.textContent = volOf(k); }); }
 async function loadInst(n) { if (n === "reed_organ" || SF.inst[n] || !window.Soundfont) return; try { SF.inst[n] = await Soundfont.instrument(ac, n, { soundfont: "MusyngKite", destination: bus("harm") }); } catch (e) {} }
 function loadSounds() {
   ac = ac || new AudioContext(); ac.resume();
