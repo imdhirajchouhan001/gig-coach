@@ -533,7 +533,7 @@ const BLOCKS = [
   ["study", "Listen to the original songs", 45, "Play originals of songs you are learning. Only listen. No singing."]
 ];
 const blockSec = (d, k) => { const x = S.days[d] || {}, t = x.t || {}; return (t[k] || 0) + (bt && bt.key === k && d === today() ? Math.round((Date.now() - bt.t0) / 1000) : 0)
-  + (k === "check" ? (S.checks || []).filter(c => c.d === d).length * 120 : k === "voice" ? (x.voiceMin || 0) * 60 : k === "riyaz" ? (x.rzSec || 0) : k === "songs" ? S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) : 0); };
+  + (k === "check" ? (S.checks || []).filter(c => c.d === d).length * 120 : k === "voice" ? (x.voiceMin || 0) * 60 : k === "riyaz" ? (x.rzSec || 0) + (rz && d === today() ? Math.round((Date.now() - rz.t0) / 1000) : 0) : k === "songs" ? S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) : 0); };
 const blockDone = (d, k) => blockSec(d, k) >= BLOCKS.find(b => b[0] === k)[2] * 60;
 const dayScore = d => BLOCKS.filter(b => blockDone(d, b[0])).length;
 const dayMin = d => Math.round(BLOCKS.reduce((a, b) => a + blockSec(d, b[0]), 0) / 60);
@@ -545,7 +545,7 @@ window.bt_ = (k, dest) => {
   if (bt) stop();
   bt = { key: k, t0: Date.now() }; if (dest) go(dest); else render();
 };
-setInterval(() => { if (!bt) return; const t = fmt(Math.round((Date.now() - bt.t0) / 1000)); document.querySelectorAll(".btClock").forEach(e => e.textContent = t); }, 1000);
+setInterval(() => { if ((bt || rz) && view === "today" && !vc && document.activeElement.tagName !== "INPUT") render(); if (!bt) return; const t = fmt(Math.round((Date.now() - bt.t0) / 1000)); document.querySelectorAll(".btClock").forEach(e => e.textContent = t); }, 1000);
 function streak() { let d = today(), n = 0; if (!kept(d)) d = addDays(d, -1); while (kept(d)) { n++; d = addDays(d, -1); } return n; }
 function gate() {
   const d7 = [...Array(7)].map((_, i) => addDays(today(), -i)), L = lv(), miss = [];
@@ -839,21 +839,35 @@ function dayStats(d) {
   return { m: dayMin(d), rs: av(r.map(q => q.score)), n: pl.length, ch: av(pl.map(q => q.chord)), ky: av(pl.map(q => q.key)) };
 }
 function dayPts(d) { const q = dayStats(d), c = lastCheck(d), part = (v, t) => v === null || v === undefined ? 0 : Math.min(1, v / t); return Math.round(40 * Math.min(1, q.m / 300) + 30 * part(c ? c.inTune : null, 70) + 10 * part(q.rs, 70) + 10 * part(q.ch, 70) + 10 * part(q.ky, 80)); }
+const dayAcc = d => { const v = ["check", "riyaz", "songs"].map(k => stepAcc(d, k)).filter(x => x !== null && x !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+const accCls = a => a === null ? "dim" : a >= 70 ? "good" : a >= 50 ? "warn" : "bad";
 function weekBars() {
   const d = today(), days = [...Array(7)].map((_, i) => addDays(d, i - 6));
-  return `<div class="flex items-end gap-2 mt-3">${days.map(x => { const p = dayPts(x); return `<div class="flex-1 text-center"><div class="text-[13px] font-semibold ${x === d ? "text-accent" : ""}">${p || ""}</div><div class="h-[64px] flex items-end"><div class="w-full rounded ${x === d ? "bg-accent" : "bg-panel2"}" style="height:${Math.max(4, p * 0.64)}px"></div></div><div class="dim text-xs mt-1">${x === d ? "Today" : new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short" })}</div></div>`; }).join("")}</div>`;
+  const row = (label, val, txt, h) => `<div class="mt-3"><div class="dim text-xs">${label}</div><div class="flex items-end gap-2">${days.map(x => { const v = val(x); return `<div class="flex-1 text-center"><div class="text-[13px] font-semibold ${x === d ? "text-accent" : ""}">${txt(v)}</div><div class="h-[48px] flex items-end"><div class="w-full rounded ${x === d ? "bg-accent" : "bg-panel2"}" style="height:${Math.max(3, h(v) * 0.48)}px"></div></div></div>`; }).join("")}</div></div>`;
+  return row("TIME EACH DAY (full bar = 5 hours)", dayMin, v => v ? fmtH(v).replace(" min", "m").replace(" h ", "h ") : "", v => Math.min(100, v / 3))
+    + row("ACCURACY EACH DAY (full bar = 100%)", dayAcc, v => v === null ? "" : v + "%", v => v || 0)
+    + `<div class="flex gap-2 mt-1">${days.map(x => `<div class="flex-1 text-center dim text-xs">${x === d ? "Today" : new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short" })}</div>`).join("")}</div>`;
 }
+const twoBig = d => { const m = dayMin(d), a = dayAcc(d); return `<div class="grid grid-cols-2 gap-4"><div><div class="dim text-xs">TIME TODAY</div><div class="big">${fmtH(m)}</div><div class="h-2.5 rounded-full bg-panel2 overflow-hidden mt-1"><div class="h-full rounded-full ${m >= 300 ? "bg-good" : "bg-accent"}" style="width:${Math.min(100, m / 3)}%"></div></div><div class="dim text-[13px] mt-1">must do 5 h · ${fmtH(Math.max(0, 300 - m))} left</div></div>
+  <div><div class="dim text-xs">ACCURACY TODAY</div><div class="big ${accCls(a)}">${a === null ? "–" : a + "%"}</div><div class="h-2.5 rounded-full bg-panel2 overflow-hidden mt-1"><div class="h-full rounded-full ${a !== null && a >= 70 ? "bg-good" : "bg-accent"}" style="width:${a || 0}%"></div></div><div class="dim text-[13px] mt-1">goal 70% · how right your notes and chords were</div></div></div>`; };
 const whyLine = () => `<div class="text-accent font-semibold">${esc(S.why || "Warm low voice. Old songs made new.")} <span class="dim font-normal">· Stage ${S.gigs.length + 1} of 40</span></div>`;
 let resCard = null;
 function showScore(title, score, note) { resCard = { title, score, note }; render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
+function stepMeter(d, k) {
+  const b = BLOCKS.find(q => q[0] === k), sec = blockSec(d, k), pct = Math.min(100, sec / (b[2] * 60) * 100), acc = stepAcc(d, k), run = (bt && bt.key === k) || (k === "riyaz" && rz);
+  return `<div class="flex items-center gap-3 mt-1.5"><div class="flex-1 h-2.5 rounded-full bg-panel2 overflow-hidden"><div class="h-full rounded-full ${pct >= 100 ? "bg-good" : "bg-accent"}" style="width:${pct}%"></div></div>
+    <span class="text-[13px] w-[92px] text-right ${pct >= 100 ? "good" : run ? "text-accent font-semibold" : "dim"}">${Math.floor(sec / 60)} of ${b[2]} min</span>
+    <span class="text-[13px] w-[104px] text-right">${acc === undefined ? "" : acc === null ? '<span class="dim">accuracy –</span>' : `accuracy <b class="${acc >= 70 ? "good" : acc >= 50 ? "warn" : "bad"}">${acc}%</b>`}</span></div>`;
+}
 function scoreCard() {
   if (!resCard) return "";
-  const d = today(), now = dayPts(d), y = dayPts(addDays(d, -1)), q = dayStats(d), df = now - y;
+  const d = today(), ya = dayAcc(addDays(d, -1)), a = dayAcc(d);
   return `<div class="card !border-accent"><div class="row justify-between items-start"><div><div class="dim text-[13px]">${S.name ? esc(S.name) + ", session done" : "Session done"}</div><h2 class="m-0 text-xl">${resCard.title}</h2></div><button class="btn sm" onclick="resCard=null;render()">Close</button></div>
-    <div class="row items-end mt-3 gap-8">${resCard.score === null ? "" : `<div><div class="big">${resCard.score}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">this session</div></div>`}
-      <div><div class="big text-accent">${now}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">today so far${y ? ` · yesterday ${y} <span class="${df >= 0 ? "good" : "bad"}">${df >= 0 ? "▲" : "▼"} ${Math.abs(df)}</span>` : ""}</div></div></div>
-    ${resCard.note ? `<div class="mt-2 font-semibold">${resCard.note}</div>` : ""}
-    <div class="mt-2">${whyLine()}</div><div class="dim text-[13px] mt-1">Today: ${fmtH(q.m)} of 5 h${q.rs !== null ? " · Sa Re Ga right notes " + q.rs + "%" : ""}${q.n ? " · " + q.n + " song recording" + (q.n > 1 ? "s" : "") : ""}</div>${weekBars()}</div>`;
+    ${resCard.score === null ? "" : `<div class="mt-3"><span class="big ${accCls(resCard.score)}">${resCard.score}%</span> <span class="dim">accuracy in this session</span></div>`}
+    ${resCard.note ? `<div class="mt-1 font-semibold">${resCard.note}</div>` : ""}
+    <div class="mt-3">${twoBig(d)}</div>${ya !== null && a !== null ? `<div class="dim text-[13px] mt-2">Yesterday accuracy ${ya}% <span class="${a >= ya ? "good" : "bad"}">${a >= ya ? "▲" : "▼"} ${Math.abs(a - ya)}</span></div>` : ""}
+    <div class="mt-2">${whyLine()}</div>${weekBars()}</div>`;
 }
 
 /* ---------- metronome ---------- */
@@ -957,7 +971,8 @@ function vRiyaz() {
   return `<div class="card"><div class="row justify-between"><div class="row">
       <button class="btn primary !text-lg !px-6 !py-3" onclick="rzToggle()">${rz ? "Stop" : "Start riyaz"}</button>
       <div><div class="text-lg font-semibold" id="rzTurn"></div><div class="dim text-[13px]">${rz ? "" : "Use headphones. Harmonium plays notes with tabla. You sing same notes."}</div></div></div>
-      <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">right notes</div></div></div>
+      <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">accuracy now</div></div></div>
+    <div class="mt-3"><div class="dim text-[13px]">Today</div>${stepMeter(today(), "riyaz")}</div>
     <div class="row mt-3"><span class="dim text-[13px]">Speed</span><button class="btn sm" onclick="rzSet('bpm',${Math.max(40, z.bpm - 5)})">−</button><b class="min-w-[70px] text-center text-lg">${z.bpm} bpm</b><button class="btn sm" onclick="rzSet('bpm',${Math.min(240, z.bpm + 5)})">+</button>
       <span class="dim text-[13px] ml-3">Sa</span>${sel("sa", [43, 44, 45, 46, 47, 48, 49, 50].map(m => [m, NOTE[m % 12] + (m === 47 ? " (yours)" : "")]), "w-[120px]")}</div>
     ${last ? `<div class="mt-2.5">Last round today: <b class="${last.score >= 70 ? "good" : last.score >= 50 ? "warn" : "bad"}">${last.score}%</b> right notes. Counted for today (${streak()} days).</div>` : ""}</div>
@@ -1004,14 +1019,10 @@ function vToday() {
     songs: () => `${nosheet ? `<span class="warn">No song has a sheet yet. Open one and paste it.</span>` : ""}${songs.map(q => `<button class="btn" onclick="open_('${q.id}')">${esc(q.title)}${q.sheet.trim() ? "" : ' <span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button>`,
     review: () => tbtn("review", "takes"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
   };
-  return `<div class="card">${whyLine()}<div class="row justify-between items-start mt-2"><div><div class="dim text-[13px]">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</div>
-     <div class="text-2xl font-bold">${fmtH(mins)} <span class="dim text-base font-normal">of 5 h</span></div><div class="dim text-[13px]">${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div></div>
-     <div class="text-right"><div class="big text-accent">${dayPts(d)}<span class="text-xl dim">/100</span></div><div class="dim text-[13px]">score today</div></div></div>
-     <div class="bar my-2.5"><i style="width:${Math.min(100, mins / 3)}%"></i></div>
-     ${weekBars()}</div>
-  <div class="card !py-1">${BLOCKS.map((b, i) => { const sec = blockSec(d, b[0]), done = sec >= b[2] * 60, on = next && next[0] === b[0], open = openStep ? openStep === b[0] : on, run = bt && bt.key === b[0];
+  return `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${weekBars()}</div>
+  <div class="card !py-1"><div class="row justify-end dim text-xs pt-2"><span>bar = time done of time you must do · accuracy = how right you were</span></div>${BLOCKS.map((b, i) => { const sec = blockSec(d, b[0]), done = sec >= b[2] * 60, on = next && next[0] === b[0], open = openStep ? openStep === b[0] : on, run = bt && bt.key === b[0];
     return `<div class="border-b border-line last:border-0 py-3"><div class="row cursor-pointer" onclick="step_('${b[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${done ? "bg-good text-stage" : on ? "bg-accent text-onaccent" : "bg-panel2"}">${done ? "✓" : i + 1}</span>
-       <div class="flex-1"><b>${b[1]}</b>${open ? `<div class="dim text-[13px]">${b[3]}</div>` : ""}</div><span class="text-[13px] ${done ? "good" : run ? "text-accent font-semibold" : "dim"}">${run ? '<span class="btClock">0:00</span> / ' : Math.floor(sec / 60) + " / "}${b[2]} min</span></div>
+       <div class="flex-1 min-w-0"><b>${b[1]}</b>${stepMeter(d, b[0])}${open ? `<div class="dim text-[13px] mt-1.5">${b[3]}</div>` : ""}</div></div>
      ${open ? `<div class="row mt-3 sm:ml-9">${act[b[0]]()}</div>` : ""}</div>`; }).join("")}</div>
   <div class="card"><b>Rules</b><div class="dim text-[13px]">Do steps in this order. Singing is 2 hours in total; other 3 hours rest your voice. Take 10 minutes off after each singing step. Throat hurts: skip singing steps. One day off each week.</div>
     <div class="row mt-2"><span class="dim text-[13px]">I start when:</span><input class="flex-1 min-w-[200px]" placeholder="When I finish dinner, I open Gig Coach and press Record" value="${esc(S.plan || "")}" onchange="S.plan=this.value.trim();save()">${mins < 60 ? `<button class="btn sm" onclick="tick_('min')">${(S.days[d] || {}).min ? "Bad day saved ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !gate().length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</div></div>`;
@@ -1045,7 +1056,8 @@ let moreOpen = false;
 function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
   const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
-    <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div></div>`;
+    <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div>
+    <div class="mt-3"><div class="dim text-[13px]">Singing songs today</div>${stepMeter(today(), "songs")}</div></div>`;
   const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="fld('sheet',el('sheetTa').value);toast('Saved in this browser')">Save lyrics and chords</button><span class="dim text-[13px]">Stays saved after you close the page.</span></div>`;
   if (!s.sheet.trim()) return head + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
@@ -1104,8 +1116,8 @@ function vProgress() {
   const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
   const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d), p: dayPts(d), vc: (lastCheck(d) || {}).inTune ?? null }; });
   const pc = (v, ok) => v === null ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
-  return `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Score</td><td>Time</td><td>Voice test</td><td>Sa Re Ga time</td><td>Right notes</td><td>Songs recorded</td><td>Right chords</td><td>Right notes in songs</td></tr>
-    ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="text-accent">${q.p}</b></td><td><b class="${q.m >= 300 ? "good" : ""}">${fmtH(q.m)}</b></td><td>${pc(q.vc, 70)}</td><td>${q.rm || "–"}${q.rm ? " min" : ""}</td><td>${pc(q.rs, 70)}</td><td>${q.n || "–"}</td><td>${pc(q.ch, 70)}</td><td>${pc(q.ky, 80)}</td></tr>`).join("")}</table>
+  return `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Accuracy</td><td>Time</td><td>Voice test</td><td>Sa Re Ga time</td><td>Right notes</td><td>Songs recorded</td><td>Right chords</td><td>Right notes in songs</td></tr>
+    ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="${accCls(dayAcc(q.d))}">${dayAcc(q.d) === null ? "–" : dayAcc(q.d) + "%"}</b></td><td><b class="${q.m >= 300 ? "good" : ""}">${fmtH(q.m)}</b></td><td>${pc(q.vc, 70)}</td><td>${q.rm || "–"}${q.rm ? " min" : ""}</td><td>${pc(q.rs, 70)}</td><td>${q.n || "–"}</td><td>${pc(q.ch, 70)}</td><td>${pc(q.ky, 80)}</td></tr>`).join("")}</table>
     <div class="dim text-[13px] mt-2">Goals: 5 hours a day, voice test 70 (you started at 46), right notes 70%, right chords 70%. Days without practice are not shown.</div></div>` + vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div>
   <div class="card"><h2>Backup · laptop to phone</h2><div class="dim text-[13px] mb-2">All data lives in this browser only. Download backup weekly. To use on phone: send file to phone, open tool there, load it.</div>
     <div class="row"><button class="btn primary" onclick="bkSave()">Download backup</button><label class="btn cursor-pointer">Load backup<input type="file" accept="application/json,.json" class="hidden" onchange="bkLoad(this.files[0])"></label></div></div><div class="card"><h2>Gig readiness</h2><div class="row items-end"><span class="big">${Math.round(n * SONG_MIN)}</span><span class="dim">of 90 minutes stage-ready</span></div>
