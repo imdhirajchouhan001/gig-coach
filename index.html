@@ -186,7 +186,9 @@ const lv = () => LV[Math.min(12, Math.max(1, S.level || 1)) - 1];
 const NOTE = ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"];
 const SWAR = ["Sa","re","Re","ga","Ga","ma","Ma","Pa","dha","Dha","ni","Ni"];
 const SA = 11; // B
-const today = () => new Date().toLocaleDateString("en-CA");
+const DAY_START = 4; // practice day runs 4 am to 4 am, for late-night practice
+const pday = () => new Date(Date.now() - DAY_START * 3600000);
+const today = () => pday().toLocaleDateString("en-CA");
 const addDays = (d, n) => { const t = new Date(d + "T12:00"); t.setDate(t.getDate() + n); return t.toLocaleDateString("en-CA"); };
 let S = null, view = "today", openSong = null;
 
@@ -1076,13 +1078,13 @@ function vToday() {
     songs: () => `${nosheet ? `<span class="warn">No song has a sheet yet. Open one and paste it.</span>` : ""}${songs.map(q => `<button class="btn" onclick="open_('${q.id}')">${esc(q.title)}${q.sheet.trim() ? "" : ' <span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button>`,
     review: () => tbtn("review", "takes"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
   };
-  return `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${weekBars()}</div>
+  return `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${weekBars()}</div>
   <div class="card !py-1"><div class="row justify-end dim text-xs pt-2"><span>bar = time done of time you must do · accuracy = how right you were</span></div>${BLOCKS.map((b, i) => { const sec = blockSec(d, b[0]), done = sec >= b[2] * 60, on = next && next[0] === b[0], open = openStep ? openStep === b[0] : on, run = bt && bt.key === b[0];
     return `<div class="border-b border-line last:border-0 py-3"><div class="row cursor-pointer" onclick="step_('${b[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${done ? "bg-good text-stage" : on ? "bg-accent text-onaccent" : "bg-panel2"}">${done ? "✓" : i + 1}</span>
        <div class="flex-1 min-w-0"><b>${b[1]}</b>${stepMeter(d, b[0])}${open ? `<div class="dim text-[13px] mt-1.5">${b[3]}</div>` : ""}</div></div>
      ${open ? `<div class="sm:ml-9 mt-3">${clockBox(b[0])}</div><div class="row mt-3 sm:ml-9">${act[b[0]]()}</div>` : ""}</div>`; }).join("")}</div>
   <div class="card"><div class="row justify-between"><div><b>End of day report</b><div class="dim text-[13px]">What you did today, and 3 things to improve tomorrow.</div></div><button class="btn primary" onclick="go('report')">Open report</button></div></div>
-  <div class="card"><b>Rules</b><div class="dim text-[13px]">Do steps in this order. All 4 hours are singing, so rest matters: 10 minutes off after each step, and 5 minutes off after every 30 minutes of songs. Drink water. Throat hurts or voice turns rough: stop for today. One day off each week.</div>
+  <div class="card"><b>Rules</b><div class="dim text-[13px]">Do steps in this order. All 4 hours are singing, so rest matters: 10 minutes off after each step, and 5 minutes off after every 30 minutes of songs. Drink water. Throat hurts or voice turns rough: stop for today. One day off each week. Your day runs until 4 am: practice after midnight still counts for the same day.</div>
     <div class="row mt-2"><span class="dim text-[13px]">I start when:</span><input class="flex-1 min-w-[200px]" placeholder="When I finish dinner, I open Gig Coach and press Record" value="${esc(S.plan || "")}" onchange="S.plan=this.value.trim();save()">${mins < 60 ? `<button class="btn sm" onclick="tick_('min')">${(S.days[d] || {}).min ? "Bad day saved ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !gate().length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</div></div>`;
 }
 const tbtn = (k, dest) => bt && bt.key === k ? `<button class="btn primary" onclick="bt_('${k}')">■ Stop clock · <span class="btClock">0:00</span></button>` : `<button class="btn primary" onclick="bt_('${k}'${dest ? ",'" + dest + "'" : ""})">▶ Start${dest ? " and open" : " clock"}</button>`;
@@ -1302,7 +1304,7 @@ function vReport() {
   const good = best.filter(x => x.full).map(x => x.b[1]), top = best.filter(x => typeof x.acc === "number").sort((p, q) => q.acc - p.acc)[0];
   const arrow = (n, o, unit) => o === null || n === null ? "" : ` <span class="${n >= o ? "good" : "bad"}">${n >= o ? "▲" : "▼"} ${Math.abs(n - o)}${unit}</span> <span class="dim">than yesterday</span>`;
   return `<div class="card"><div class="row justify-between"><h2 class="m-0">End of day report</h2><button class="btn sm" onclick="go('today')">Back to Today</button></div>
-    <div class="dim text-[13px] mb-3">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</div>${twoBig(d)}
+    <div class="dim text-[13px] mb-3">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</div>${twoBig(d)}
     <div class="text-[13px] mt-2">Time:${ym ? arrow(m, ym, " min") : ' <span class="dim">no data for yesterday</span>'} · Accuracy:${arrow(a, ya, "%") || ' <span class="dim">nothing to compare yet</span>'}</div></div>
   <div class="card"><h2>Each step today</h2>${BLOCKS.map((b, i) => `<div class="py-2 border-b border-line last:border-0"><b>${i + 1}. ${b[1]}</b>${stepMeter(d, b[0])}</div>`).join("")}</div>
   <div class="card"><h2>What went well</h2>${m ? `<div>${good.length ? "Finished in full: " + good.join(", ") + "." : "No step finished in full yet."}${top ? " Best accuracy: " + top.b[1] + ", " + top.acc + "%." : ""}</div>` : "<div>No practice recorded today.</div>"}</div>
