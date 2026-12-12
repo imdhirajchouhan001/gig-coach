@@ -1225,6 +1225,7 @@ function lsPaint() {
   const b = el("lsBtn"), h = el("lsHear"); if (b) b.textContent = ls && ls.t0 ? "⏸ Pause" : "▶ Microphone on and play";
   lsMapPaint(); const cb = el("capBtn"), cs = el("capState"), id = ls ? LESSONS[ls.i][0] : null;
   if (cb) cb.textContent = cap ? "Stop hearing video" : "Let tool hear this video";
+  const cf = el("capFull"), cd = el("capDone"); if (cf && cd && id && !capMsg) { const known = refKnown(id) >= 80 && !cap; if (known && !cf.dataset.open) { cf.classList.add("hidden"); cd.classList.remove("hidden"); } }
   if (cs && id) { const k = refKnown(id); cs.innerHTML = capMsg ? `<span class="warn">${capMsg}</span>` : cap ? '<span class="good font-semibold">Tool hears video now. It learns notes while video plays.</span>' : k ? `Video notes learned: <b>${k}%</b> of this video${BUILT[id] ? " (built into tool)" : ""}. Your notes are checked against them. ${k >= 90 && !BUILT[id] ? '<a class="underline cursor-pointer" onclick="refDownload()">Save notes file</a>' : ""}` : "Video notes not learned yet. Score shows only how steady your notes are."; }
   if (h && !(ls && ls.t0)) { h.textContent = micErr ? "Microphone is blocked. Video plays, but no score." : "Best with headphones. On speaker, tool removes video sound from microphone, but not perfectly."; h.className = micErr ? "bad" : "dim"; }
 }
@@ -1273,7 +1274,8 @@ function vLesson() {
       <div class="ml-auto text-right"><div class="dim text-xs">ACCURACY IN THIS VIDEO</div><div id="lsAcc" class="text-2xl font-bold dim">–</div></div></div>
     <div id="lsHear" class="dim mt-2 text-lg">Headphones on.</div>
     <div class="mt-3"><div class="row justify-between"><b>Accuracy map of this video</b><span class="dim text-xs">green = right · yellow = mixed · red = wrong · grey = no singing</span></div><div id="lsMap" class="mt-1"></div><div class="dim text-xs mt-1">Each block is 10 seconds of video. Tap a block to jump there.</div></div>
-    <div class="mt-3 p-3 rounded-lg bg-panel2"><div class="row justify-between"><b>Check my notes against this video</b><button class="btn sm" id="capBtn" onclick="capToggle()">Let tool hear this video</button></div>
+    <div id="capDone" class="hidden mt-3 text-[13px]"><span class="good font-semibold">✓ Tool knows this video's notes.</span> Your singing is checked against them. <a class="underline cursor-pointer dim" onclick="el('capFull').classList.remove('hidden');el('capDone').classList.add('hidden')">Learn again</a></div>
+    <div id="capFull" class="mt-3 p-3 rounded-lg bg-panel2"><div class="row justify-between"><b>Check my notes against this video</b><button class="btn sm" id="capBtn" onclick="capToggle()">Let tool hear this video</button></div>
       <div id="capState" class="text-[13px] mt-1"></div>
       <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all 3 videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
     <div class="dim text-xs mt-2">Stop if throat hurts or voice strains on high notes. Skip notes above your comfortable range.</div></div>
