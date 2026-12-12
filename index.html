@@ -787,7 +787,7 @@ window.paStart = async () => {
 };
 let pa_speed = 4;
 function paTick() {
-  if (analyser2) { analyser2.getFloatTimeDomainData(buf2); const d = detectChord(buf2, ac.sampleRate); if (d) { pa.cf++; pa.heard = d.name; if (pa.sound.some(w => chordMatch(d.name, w))) pa.ch++; } }
+  if (analyser2) { analyser2.getFloatTimeDomainData(buf2); const d = detectChord(buf2, ac.sampleRate); if (d) { pa.cf++; pa.heard = d.name; const okc = pa.sound.some(w => chordMatch(d.name, w)); if (okc) pa.ch++; const g = el("paChordHear"); if (g) { g.textContent = okc ? "Guitar: ✓ Right. " + d.name + " is a chord of this song." : "Guitar: ✗ I hear " + d.name + ". Not a chord of this song."; g.className = okc ? "good font-semibold" : "bad font-semibold"; } } }
   const box = el("paSheet"); if (box) box.scrollTop += pa_speed * 0.5;
   const b = el("paLive"); if (!b) return;
   const fr = pa.frames, inKey = fr.length ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null;
@@ -795,7 +795,12 @@ function paTick() {
     <span><span class="dim text-xs">RIGHT CHORDS</span><br><b class="text-xl ${pa.cf < 10 ? "" : pa.ch / pa.cf >= 0.7 ? "good" : "warn"}">${pa.cf < 10 ? "–" : Math.round(pa.ch / pa.cf * 100) + "%"}</b></span>
     <span><span class="dim text-xs">RIGHT NOTES</span><br><b class="text-xl ${inKey === null ? "" : inKey >= 80 ? "good" : "warn"}">${inKey === null ? "–" : inKey + "%"}</b></span>`;
 }
-listeners.add(m => { if (pa && m !== null) pa.frames.push(m); });
+listeners.add(m => {
+  if (!pa) return; const h = el("paHear"); if (m === null) { if (h) { h.textContent = "Voice: I cannot hear you."; h.className = "dim"; } return; }
+  pa.frames.push(m); if (!h) return; const r = Math.round(m), pc = ((r % 12) + 12) % 12, off = m - r;
+  if (pa.pcs.has(pc)) { const fine = Math.abs(off) <= 0.3; h.textContent = fine ? "Voice: ✓ Right. " + midiName(r) + " fits this song." : "Voice: " + midiName(r) + " fits, but slightly " + (off > 0 ? "too high." : "too low."); h.className = fine ? "good font-semibold" : "warn font-semibold"; }
+  else { const up = pa.pcs.has((pc + 1) % 12), dn = pa.pcs.has((pc + 11) % 12); h.textContent = "Voice: ✗ " + midiName(r) + " is not in this song. " + (up && !dn ? "You are too low: go up to " + midiName(r + 1) + "." : dn && !up ? "You are too high: go down to " + midiName(r - 1) + "." : "Right notes near you: " + midiName(r - 1) + " or " + midiName(r + 1) + "."); h.className = "bad font-semibold"; }
+});
 function paStop() {
   clearInterval(pa.t); const s = cur(), sec = Math.round((Date.now() - pa.t0) / 1000), fr = pa.frames;
   const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: fr.length >= 50 ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null };
@@ -979,10 +984,18 @@ function rzTick() {
   while (rz.beats.length > 1 && rz.beats[1].t <= now) rz.beats.shift();
   rz.cur = rz.sched[0] && rz.sched[0].t <= now ? rz.sched[0] : null; targetMidi = rz.cur ? rz.cur.midi : null; rzPaint();
 }
-listeners.add(m => { if (!rz || !rz.cur || !rz.cur.sing || rz.cur.midi === null || m === null || ac.currentTime - rz.cur.t < 0.08) return; rz.tot++; if (Math.abs(m - rz.cur.midi) <= 0.25) rz.ok++; });
+listeners.add(m => {
+  if (!rz) return; const h = el("rzHear"), say = (t, c) => { if (h) { h.textContent = t; h.className = "text-lg " + c; } };
+  if (!rz.cur || !rz.cur.sing || rz.cur.midi === null) { say("Listen", "dim"); return; }
+  if (m === null) { say("I cannot hear you. Sing louder.", "warn"); return; }
+  if (ac.currentTime - rz.cur.t < 0.08) return;
+  const d = m - rz.cur.midi, want = midiName(rz.cur.midi), you = midiName(Math.round(m)); rz.tot++;
+  if (Math.abs(d) <= 0.25) { rz.ok++; say("✓ Right. Note " + want, "good font-semibold"); }
+  else { if (d > 0) rz.hi = (rz.hi || 0) + 1; else rz.lo = (rz.lo || 0) + 1; say((d > 0 ? "✗ Too high. " : "✗ Too low. ") + "Note is " + want + ", you sing " + you + (Math.abs(d) < 1 ? " (close, " + Math.round(Math.abs(d) * 100) + " cents off)" : ""), "bad font-semibold"); }
+});
 function rzStop() {
-  clearInterval(rz.t); { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].rzSec = (S.days[d].rzSec || 0) + Math.round((Date.now() - rz.t0) / 1000); save(); } const tot = rz.tot, sc = tot ? Math.round(rz.ok / tot * 100) : 0; rz = null; targetMidi = null; drawMeter(null);
-  if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); showScore("Sa Re Ga with tabla", sc, sc >= 70 ? "Goal reached. Next time go 5 faster or pick harder notes." : sc >= 50 ? "Close. Do same notes again tomorrow at same speed." : "Go slower: lower speed by 10 and pick Slow."); }
+  clearInterval(rz.t); { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].rzSec = (S.days[d].rzSec || 0) + Math.round((Date.now() - rz.t0) / 1000); save(); } const tot = rz.tot, sc = tot ? Math.round(rz.ok / tot * 100) : 0, hi = rz.hi || 0, lo = rz.lo || 0, side = hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : ""; rz = null; targetMidi = null; drawMeter(null);
+  if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); showScore("Sa Re Ga with tabla", sc, side + (sc >= 70 ? "Goal reached. Next time go 5 faster or pick harder notes." : sc >= 50 ? "Close. Do same notes again tomorrow at same speed." : "Go slower: lower speed by 10 and pick Slow.")); }
 }
 function stepClock(k) {
   const b = BLOCKS.find(q => q[0] === k), need = b[2] * 60, done = blockSec(today(), k), left = Math.max(0, need - done), pct = Math.min(100, done / need * 100), acc = stepAcc(today(), k);
@@ -1010,7 +1023,7 @@ function vRiyaz() {
   const fixed = z.pat === "Custom" || z.pat.startsWith("saved:");
   return `<div class="card"><div class="row justify-between"><div class="row">
       <button class="btn primary !text-lg !px-6 !py-3" onclick="rzToggle()">${rz ? "Stop" : "Start riyaz"}</button>
-      <div><div class="text-lg font-semibold" id="rzTurn"></div><div class="dim text-[13px]">${rz ? "" : "Use headphones. Harmonium plays notes with tabla. You sing same notes."}</div></div></div>
+      <div><div class="text-lg font-semibold" id="rzTurn"></div><div id="rzHear" class="text-lg dim"></div><div class="dim text-[13px]">${rz ? "" : "Use headphones. Harmonium plays notes with tabla. You sing same notes."}</div></div></div>
       <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">accuracy now</div></div></div>
     <div class="mt-4">${clockBox("riyaz")}</div>
     <div class="row mt-3"><span class="dim text-[13px]">Speed</span><button class="btn sm" onclick="rzSet('bpm',${Math.max(40, z.bpm - 5)})">−</button><b class="min-w-[70px] text-center text-lg">${z.bpm} bpm</b><button class="btn sm" onclick="rzSet('bpm',${Math.min(240, z.bpm + 5)})">+</button>
@@ -1113,7 +1126,7 @@ function vSong() {
   const diff = (a, b) => a === null || !b || b === null || b === undefined ? "" : a > b ? ` <span class="good">▲ ${a - b}</span>` : a < b ? ` <span class="bad">▼ ${b - a}</span>` : " =";
   return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
       <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${pa_speed}" class="w-[100px] !p-0" oninput="pa_speed=+this.value"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
-    ${pa ? `<div class="row justify-between mt-3" id="paLive"></div>` : ""}
+    ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div>` : ""}
     <div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div></div>
   ${lp ? `<div class="card"><h2>Your recording · ${fmt(lp.res.sec)}</h2>
     <div class="row"><div><div class="dim text-xs">GUITAR: RIGHT CHORDS</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
