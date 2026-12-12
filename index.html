@@ -135,6 +135,7 @@ const SEED = [
  ["Ranjha","Shershaah","Punjabi"],["Qismat","Ammy Virk","Punjabi"],["Mann Bharrya","B Praak","Punjabi"],["Sakhiyaan","Maninder Buttar","Punjabi"],
  ["Kya Baat Ay","Harrdy Sandhu","Punjabi"],["Laung Laachi","Laung Laachi","Punjabi"],["Ban Ja Rani","Tumhari Sulu","Punjabi"],["With You","AP Dhillon","Punjabi"],
  ["Admirin' You","Karan Aujla","Punjabi"],["Lahore","Guru Randhawa","Punjabi"],["Sajjan Raazi","Satinder Sartaaj","Punjabi"],["295","Sidhu Moose Wala","Punjabi"],
+ ["Agar Tum Saath Ho","Tamasha","Warm"],
  ["Bairan","Banjaare · Spotify India #1 song of 2026","Trending"],["Gehra Hua","Dhurandhar · Spotify India #2 of 2026","Trending"],
  ["Alfaaz","Hamza Malik, Zain Zohaib · top of Spotify Top 50 India, 10 Dec 2026","Trending"],["Saiyaara","Saiyaara · top-3 album on Spotify India 2026","Trending"]
 ];
@@ -574,10 +575,10 @@ window.gigFind = () => {
 };
 window.gigOpen = id => {
   gigSong = id; const s = S.songs.find(x => x.id === id); if (!s) return;
-  const cl = chordList(s.sheet), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null;
+  const cl = songChords(s), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null;
   el("gigSheet").innerHTML = `<div class="card"><div class="row justify-between"><h2 class="text-2xl m-0">${esc(s.title)}</h2><span class="text-accent text-lg font-bold">${c ? (c.capo ? "Capo " + c.capo : "No capo") : ""}</span></div>
    ${s.notes ? `<div class="dim mt-1">${esc(s.notes)}</div>` : ""}
-   <div class="drill stage mt-2">${s.sheet.trim() ? sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0)) : "No song sheet saved for this song."}</div></div>`;
+   <div class="drill stage mt-2">${s.sheet.trim() ? sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false) : "No song sheet saved for this song."}</div></div>`;
 };
 function vMenu() {
   const ok = S.songs.filter(s => status(s) >= 2);
@@ -649,10 +650,13 @@ function chordList(sheet) {
   const out = []; (sheet || "").split("\n").forEach(l => { const src = isChordLine(l) ? l.replace(/[()|,\-]/g, " ").split(/\s+/) : (l.match(/\[([^\]]+)\]/g) || []).map(x => x.slice(1, -1)); src.forEach(c => { if (c && CHTOK.test(c) && !out.includes(c)) out.push(c); }); });
   return out;
 }
-const tr1 = (c, n) => trans(c + " ", n).trim();
-function sheetHTML(sheet, n) {
-  return sheet.split("\n").map(l => isChordLine(l) ? `<span class="text-accent font-bold">${esc(trans(l, n))}</span>` : esc(l.replace(/\[([^\]]+)\]/g, (m, c) => CHTOK.test(c) ? "[" + tr1(c, n) + "]" : m))).join("\n");
+const simp = c => { const m = c.match(/^([A-G][#b♯♭]?)(.*)$/); return m ? m[1] + (/^dim/.test(m[2]) ? "dim" : /^m(?!aj)/.test(m[2]) ? "m" : "") : c; };
+const tr1 = (c, n, simple) => { const t = trans(c + " ", n).trim(); return simple ? simp(t) : t; };
+function sheetHTML(sheet, n, simple) {
+  const line = l => simple ? trans(l, n).replace(/\S+/g, t => CHTOK.test(t) ? simp(t).padEnd(t.length) : t) : trans(l, n);
+  return sheet.split("\n").map(l => isChordLine(l) ? `<span class="text-accent font-bold">${esc(line(l))}</span>` : esc(l.replace(/\[([^\]]+)\]/g, (m, c) => CHTOK.test(c) ? "[" + tr1(c, n, simple) + "]" : m))).join("\n");
 }
+const songChords = s => { const cl = chordList(s.sheet); return s.simple === false ? cl : [...new Set(cl.map(simp))]; };
 /* ---------- chord detection (Goertzel chroma, own code) ---------- */
 let hann = null;
 function detectChord(buf, sr) {
@@ -683,7 +687,7 @@ let cc = null;
 window.ccStart = async () => {
   if (cc) return ccStop(false);
   if (!micOn) { await micToggle(); if (!micOn) return; }
-  const s = cur(), cl = chordList(s.sheet), c = capoPlan(cl.join(" "), s.keyShift || 0);
+  const s = cur(), cl = songChords(s), c = capoPlan(cl.join(" "), s.keyShift || 0);
   cc = { list: cl.map(x => ({ shape: tr1(x, (s.keyShift || 0) - c.capo), sound: tr1(x, s.keyShift || 0) })), i: 0, ok: [], heard: "–", hit: 0 };
   cc.t = setInterval(ccTick, 200); render();
 };
@@ -774,7 +778,7 @@ window.addSong = () => {
 };
 function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
-  const t = s.takes[s.takes.length - 1], L = lyr(s), cl = chordList(s.sheet), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null, lc = (s.chordChecks || []).slice(-1)[0];
+  const t = s.takes[s.takes.length - 1], L = lyr(s), cl = songChords(s), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null, lc = (s.chordChecks || []).slice(-1)[0];
   const lvn = ["Full text", "First letters", "First word", "Blind"];
   const drillBox = !L.trim() ? '<div class="dim">Paste song sheet first.</div>' :
     `<div class="row mb-2">${lvn.map((l, i) => `<button class="btn sm ${ld.level === i ? "primary" : ""}" onclick="ld.level=${i};ld.reveal=false;render()">${l}</button>`).join("")}</div>
@@ -787,7 +791,8 @@ function vSong() {
     <div class="mt-2.5">${chk(status(s) >= 2)} Lyrics memorised &nbsp; ${chk(s.keyShift !== null)} Key chosen &nbsp; ${chk(status(s) === 3)} 3 clean full runs in a row</div>
     <div class="mt-2.5 text-accent font-semibold">Next step: ${nextStep(s)}</div></div>
   ${s.sheet.trim() ? `<div class="card"><div class="row justify-between"><h2 class="m-0">Play sheet · ${c ? (c.capo ? "capo fret " + c.capo : "no capo") : "no chords found"}</h2><span class="dim text-[13px]">${s.keyShift ? (s.keyShift > 0 ? "+" : "") + s.keyShift + " semitones from original" : "original key"}</span></div>
-    <div class="drill mt-2.5 !max-h-[460px]">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0))}</div>
+    <div class="row mt-2"><button class="btn sm ${s.simple === false ? "" : "primary"}" onclick="cur().simple=cur().simple===false;save();render()">${s.simple === false ? "Full chords shown" : "Simple chords on"}</button><span class="dim text-[13px]">${s.simple === false ? "Shows 7ths, sus, slash chords as written." : "7ths, sus and slash chords reduced to plain major/minor. Capo chosen to avoid barre chords."}${c && c.hard ? " " + c.hard + " barre chord" + (c.hard > 1 ? "s" : "") + " cannot be avoided." : ""}</span></div>
+    <div class="drill mt-2.5 !max-h-[460px]">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div>
     ${c ? `<h3>Chord check (guitar only, no singing)</h3><div id="ccBox">${cc ? "" : `<div class="row">${cl.map(x => `<span class="pill !text-sm !px-3 !py-1">${esc(tr1(x, (s.keyShift || 0) - c.capo))}</span>`).join("")}</div>`}</div>
     <div class="row mt-2.5"><button class="btn primary" onclick="ccStart()">${cc ? "Stop" : "Start chord check"}</button><span class="dim text-[13px]">${cc ? "Strum each chord 4 times, slowly." : lc ? `Last check ${lc.d}: ${lc.ok} of ${lc.total} chords right.` : "Tool listens and ticks each chord it hears right. Tune guitar first (Tools tab)."}</span></div>` : ""}</div>` : ""}
   <div class="card"><h2>Lyric drill</h2>${drillBox}</div>
@@ -797,7 +802,7 @@ function vSong() {
   <div class="card"><h2>Key and tuning (voice)</h2><div class="row"><span>Semitones from original:</span><select class="w-[110px]" onchange="key_(this.value)"><option value="">not set</option>${[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(k => `<option value="${k}" ${s.keyShift === k ? "selected" : ""}>${k > 0 ? "+" + k : k}</option>`).join("")}</select></div>
     <div class="row mt-2.5"><button class="btn primary" onclick="takeToggle()">${capture ? "Stop and check" : "Check my key and tuning"}</button><span class="dim text-[13px]">${capture ? "Listening… sing the hook now." : "Play original track in headphones, press button, sing hook, press again."}</span></div>
     ${t ? `<h3>Last take · ${t.d}</h3>` + takeReport(t) : ""}</div>
-  <div class="card"><h2>Song sheet</h2><div class="dim text-[13px] mb-2">Copy lyrics with chords from a chord site and paste here, in ORIGINAL key. Chords above lines or [G] inside lines both work. Stays in this browser only.</div>
+  <div class="card"><div class="row justify-between"><h2 class="m-0">Song sheet</h2><a class="btn sm" target="_blank" href="https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(s.title)}">Find chords for this song</a></div><div class="dim text-[13px] my-2">Open chord page, select lyrics with chords, copy, paste here, in ORIGINAL key. Chords above lines or [G] inside lines both work. Stays in this browser only.</div>
     <textarea class="!min-h-[220px]" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line" onchange="fld('sheet',this.value)">${esc(s.sheet)}</textarea>
     <h3>Notes</h3><textarea class="!min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></div>`;
 }
