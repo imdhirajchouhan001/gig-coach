@@ -1217,7 +1217,7 @@ function lsState(st) {
 }
 function lsPaint() {
   const b = el("lsBtn"), h = el("lsHear"); if (b) b.textContent = ls && ls.t0 ? "⏸ Pause" : "▶ Microphone on and play";
-  const cb = el("capBtn"), cs = el("capState"), id = ls ? LESSONS[ls.i][0] : null;
+  lsMapPaint(); const cb = el("capBtn"), cs = el("capState"), id = ls ? LESSONS[ls.i][0] : null;
   if (cb) cb.textContent = cap ? "Stop hearing video" : "Let tool hear this video";
   if (cs && id) { const k = refKnown(id); cs.innerHTML = capMsg ? `<span class="warn">${capMsg}</span>` : cap ? '<span class="good font-semibold">Tool hears video now. It learns notes while video plays.</span>' : k ? `Video notes learned: <b>${k}%</b> of this video. Your notes are checked against them.` : "Video notes not learned yet. Score shows only how steady your notes are."; }
   if (h && !(ls && ls.t0)) { h.textContent = micErr ? "Microphone is blocked. Video plays, but no score." : "Best with headphones. On speaker, tool removes video sound from microphone, but not perfectly."; h.className = micErr ? "bad" : "dim"; }
@@ -1226,23 +1226,36 @@ window.lsToggle = async () => { if (!lsPlayer || !lsPlayer.playVideo) { toast("V
 window.lsFinish = () => {
   if (!ls) return; lsCommit(); const L = LESSONS[ls.i], a = analyse(ls.frames), match = ls.tot >= 50, acc = match ? Math.round(ls.ok / ls.tot * 100) : a && a.inTune !== null ? a.inTune : null, sec = ls.sec, hi = ls.hi, lo = ls.lo, tot = ls.tot;
   if (sec < 60) { toast("Less than 1 minute done. Not saved."); return; }
-  S.lessons = S.lessons || []; S.lessons.push({ d: today(), v: L[0], sec, acc, m: match ? 1 : 0 }); save(); capStop(); ls = null; lsPlayer = null; lsPick = null;
+  S.lessons = S.lessons || []; S.lessons.push({ d: today(), v: L[0], sec, acc, m: match ? 1 : 0, map: lsMapArr(ls.seg, L[2]) }); save(); ls = null; lsPlayer = null; lsPick = null;
   showScore("Lesson: " + L[1], acc, acc === null ? "Time is saved. No score: microphone did not hear enough singing." : (match ? "Checked against video notes. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") : "Video notes not learned yet, so this is only how steady your notes were. ") + (acc >= 70 ? "Goal reached in this lesson." : "Sing softer and listen to piano note first."));
 };
-window.lsGo = i => { if (ls) lsCommit(); capStop(); ls = null; lsPlayer = null; lsPick = i; render(); };
+window.lsGo = i => { if (ls) lsCommit(); ls = null; lsPlayer = null; lsPick = i; render(); };
 function lsMount() {
-  const i = lsIdx(), id = LESSONS[i][0]; ls = ls && ls.i === i ? ls : { i, frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0 };
+  const i = lsIdx(), id = LESSONS[i][0]; ls = ls && ls.i === i ? ls : { i, frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {} };
   const make = () => { if (view !== "lesson" || !el("ytBox")) return; lsPlayer = new YT.Player("ytBox", { videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1 }, events: { onStateChange: e => lsState(e.data) } }); };
   if (window.YT && YT.Player) make(); else { window.onYouTubeIframeAPIReady = make; if (!el("ytApi")) { const sc = document.createElement("script"); sc.id = "ytApi"; sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); } }
   lsPaint();
 }
+const SEG = 10, segPct = q => q && q[1] >= 10 ? Math.round(q[0] / q[1] * 100) : null;
+const lsMapArr = (seg, dur) => [...Array(Math.ceil(dur / SEG))].map((_, k) => segPct(seg[k]));
+function mapHTML(arr, jump) {
+  const cell = (v, k) => `<i class="flex-1 h-full ${v === null ? "bg-panel2" : v >= 70 ? "bg-good" : v >= 40 ? "bg-warn" : "bg-bad"} ${jump ? "cursor-pointer" : ""}" title="${fmt(k * SEG)}${v === null ? " no singing heard" : " " + v + "%"}" ${jump ? `onclick="lsSeek(${k * SEG})"` : ""}></i>`;
+  const weak = []; arr.forEach((v, k) => { if (v !== null && v < 50) { const w = weak[weak.length - 1]; if (w && w[1] === k) w[1] = k + 1; else weak.push([k, k + 1]); } });
+  const top = weak.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0])).slice(0, 3).sort((a, b) => a[0] - b[0]);
+  return `<div class="flex gap-px h-5 rounded overflow-hidden">${arr.map(cell).join("")}</div><div class="row justify-between dim text-xs mt-0.5"><span>0:00</span><span>${fmt(arr.length * SEG / 2)}</span><span>${fmt(arr.length * SEG)}</span></div>
+    ${top.length ? `<div class="text-[13px] mt-1"><b>Repeat these parts:</b> ${top.map(w => jump ? `<a class="underline cursor-pointer" onclick="lsSeek(${w[0] * SEG})">${fmt(w[0] * SEG)}–${fmt(w[1] * SEG)}</a>` : fmt(w[0] * SEG) + "–" + fmt(w[1] * SEG)).join(", ")}</div>` : ""}`;
+}
+window.lsSeek = t => { if (lsPlayer && lsPlayer.seekTo) { lsPlayer.seekTo(t, true); toast("Jumped to " + fmt(t)); } };
+function lsMapPaint() { const e = el("lsMap"); if (e && ls) e.innerHTML = mapHTML(lsMapArr(ls.seg, LESSONS[ls.i][2]), true); }
 listeners.add(m => {
   if (!ls || !ls.t0) return; ls.frames.push(m); const h = el("lsHear"), e = el("lsAcc"); let txt = m === null ? "I cannot hear you. Sing along with the video." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
-  if (m !== null) { const c = refAt(lsTime()); if (c.length) { const d = c.map(r => pcDiff(m, r)).sort((x, y) => Math.abs(x) - Math.abs(y))[0], r = c.slice().sort((x, y) => Math.abs(pcDiff(m, x)) - Math.abs(pcDiff(m, y)))[0]; ls.tot++;
-    if (Math.abs(d) <= 0.35) { ls.ok++; txt = "✓ Right. Video note " + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "good font-semibold"; }
-    else { if (d > 0) ls.hi++; else ls.lo++; txt = (d > 0 ? "✗ Too high. " : "✗ Too low. ") + "Video note " + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "bad font-semibold"; } } }
-  if (h) { h.textContent = txt; h.className = cls; }
-  if (++ls.n % 25 === 0 && e) { const a = ls.tot >= 25 ? Math.round(ls.ok / ls.tot * 100) : ls.n % 125 === 0 ? (analyse(ls.frames) || {}).inTune : undefined; if (a !== undefined && a !== null) { e.textContent = a + "%"; e.className = "text-2xl font-bold " + accCls(a); } }
+  if (m !== null) { const vt = lsTime(), tt = vt === null ? ls.sec + (Date.now() - ls.t0) / 1000 : vt, q = ls.seg[Math.floor(tt / SEG)] = ls.seg[Math.floor(tt / SEG)] || [0, 0], c = refAt(vt); let good = Math.abs(m - Math.round(m)) <= 0.15;
+    if (c.length) { const d = c.map(r => pcDiff(m, r)).sort((x, y) => Math.abs(x) - Math.abs(y))[0], r = c.slice().sort((x, y) => Math.abs(pcDiff(m, x)) - Math.abs(pcDiff(m, y)))[0]; ls.tot++; good = Math.abs(d) <= 0.35;
+      if (good) { ls.ok++; txt = "✓ Right. Video note " + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "good font-semibold"; }
+      else { if (d > 0) ls.hi++; else ls.lo++; txt = (d > 0 ? "✗ Too high. " : "✗ Too low. ") + "Video note " + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "bad font-semibold"; } }
+    q[1]++; if (good) q[0]++; }
+  if (h) { h.textContent = txt; h.className = "text-lg " + cls; }
+  if (++ls.n % 25 === 0) { lsMapPaint(); if (e) { const a = ls.tot >= 25 ? Math.round(ls.ok / ls.tot * 100) : ls.n % 125 === 0 ? (analyse(ls.frames) || {}).inTune : undefined; if (a !== undefined && a !== null) { e.textContent = a + "%"; e.className = "text-2xl font-bold " + accCls(a); } } }
 });
 function vLesson() {
   const i = lsIdx(), L = LESSONS[i], tot = LESSONS.reduce((a, x) => a + x[2], 0);
@@ -1253,11 +1266,12 @@ function vLesson() {
     <div class="row mt-3"><button class="btn primary" id="lsBtn" onclick="lsToggle()">▶ Microphone on and play</button><button class="btn" onclick="lsFinish()">Finish and get score</button>
       <div class="ml-auto text-right"><div class="dim text-xs">ACCURACY IN THIS VIDEO</div><div id="lsAcc" class="text-2xl font-bold dim">–</div></div></div>
     <div id="lsHear" class="dim mt-2 text-lg">Headphones on.</div>
+    <div class="mt-3"><div class="row justify-between"><b>Accuracy map of this video</b><span class="dim text-xs">green = right · yellow = mixed · red = wrong · grey = no singing</span></div><div id="lsMap" class="mt-1"></div><div class="dim text-xs mt-1">Each block is 10 seconds of video. Tap a block to jump there.</div></div>
     <div class="mt-3 p-3 rounded-lg bg-panel2"><div class="row justify-between"><b>Check my notes against this video</b><button class="btn sm" id="capBtn" onclick="capToggle()">Let tool hear this video</button></div>
       <div id="capState" class="text-[13px] mt-1"></div>
-      <div class="dim text-xs mt-1">Do once per video, in Chrome on computer: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note video plays each half second, and remembers it. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
+      <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all 3 videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
     <div class="dim text-xs mt-2">Stop if throat hurts or voice strains on high notes. Skip notes above your comfortable range.</div></div>
-  <div class="card"><h2>Today's 3 videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (dn.acc === null ? "done, no score" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span></div>`; }).join("")}
+  <div class="card"><h2>Today's 3 videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (dn.acc === null ? "done, no score" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
     <div class="dim text-xs mt-2">Videos: Jacobs Vocal Academy on YouTube. I picked these 3 from their titles to match your measured voice gaps; I have not watched them. Agility video (25 min) left out to keep 40 minutes.</div></div>`;
 }
 function improveList(d) {
