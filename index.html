@@ -99,6 +99,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
       <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
       <div class="dim text-xs mt-1.5">Green band = power zone F♯3–B3. Red band = break zone C4–E4. Purple line = note to sing. Use headphones with tanpura and harmonium.</div>
     </div>
+    <div class="card"><b>Volume</b><div class="dim text-xs mb-2">Drag right = louder. 0 = silent.</div><div class="grid gap-2"><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tanpura</span><input id="volIn_tan" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tan',this.value)"><span id="vol_tan" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Harmonium</span><input id="volIn_harm" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('harm',this.value)"><span id="vol_harm" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tabla</span><input id="volIn_tabla" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tabla',this.value)"><span id="vol_tabla" class="dim w-8 text-right">80</span></label></div></div>
     <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples.</div>
   </aside>
 </div>
@@ -175,7 +176,7 @@ async function load() {
   if (!S || !S.songs) S = fresh();
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
-  render();
+  volPaint(); render();
 }
 let saveT = null, hasServer = false;
 function save() {
@@ -299,10 +300,14 @@ function drawMeter(m) {
 }
 /* ---------- sounds: soundfont-player (MIT), FluidR3_GM samples ---------- */
 const SF = { harm: null, tan: null, p: null, inst: {} };
-async function loadInst(n) { if (n === "reed_organ" || SF.inst[n] || !window.Soundfont) return; try { SF.inst[n] = await Soundfont.instrument(ac, n, { soundfont: "MusyngKite" }); } catch (e) {} }
+const VB = {}, volOf = k => { const v = (S.vol || {})[k]; return v === undefined ? (k === "tabla" ? (S.rz.tvol || 80) : 80) : v; };
+function bus(k) { if (!VB[k]) { VB[k] = ac.createGain(); VB[k].gain.value = volOf(k) / 80; VB[k].connect(ac.destination); } return VB[k]; }
+window.vol_ = (k, v) => { S.vol = S.vol || {}; S.vol[k] = +v; if (VB[k]) VB[k].gain.value = v / 80; const e = el("vol_" + k); if (e) e.textContent = v; save(); };
+function volPaint() { ["tan", "harm", "tabla"].forEach(k => { const i = el("volIn_" + k), e = el("vol_" + k); if (i) i.value = volOf(k); if (e) e.textContent = volOf(k); }); }
+async function loadInst(n) { if (n === "reed_organ" || SF.inst[n] || !window.Soundfont) return; try { SF.inst[n] = await Soundfont.instrument(ac, n, { soundfont: "MusyngKite", destination: bus("harm") }); } catch (e) {} }
 function loadSounds() {
   ac = ac || new AudioContext(); ac.resume();
-  if (!SF.p) SF.p = (window.Soundfont ? Promise.all(["reed_organ", "sitar"].map(n => Soundfont.instrument(ac, n, { soundfont: "MusyngKite" }))) : Promise.reject(new Error("no library")))
+  if (!SF.p) SF.p = (window.Soundfont ? Promise.all(["reed_organ", "sitar"].map(n => Soundfont.instrument(ac, n, { soundfont: "MusyngKite", destination: bus(n === "sitar" ? "tan" : "harm") }))) : Promise.reject(new Error("no library")))
     .then(r => { SF.harm = r[0]; SF.tan = r[1]; }).catch(() => { SF.fail = true; });
   return Promise.all([SF.p, loadSamples()]);
 }
@@ -323,7 +328,7 @@ function playNote(midi, dur, delay = 0, inst) {
     const src = ac.createBufferSource(), g = ac.createGain(), rate = Math.pow(2, (midi - hb.m) / 12); src.buffer = hb.buf; src.playbackRate.value = rate;
     if (dur * rate > 5) { src.loop = true; src.loopStart = 1.5; src.loopEnd = 4.5; }
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.9, t0 + 0.04); g.gain.setValueAtTime(0.9, t0 + Math.max(0.05, dur - 0.06)); g.gain.linearRampToValueAtTime(0, t0 + dur + 0.08);
-    src.connect(g); g.connect(ac.destination); src.start(t0); src.stop(t0 + dur + 0.12); nodes.push(src);
+    src.connect(g); g.connect(bus("harm")); src.start(t0); src.stop(t0 + dur + 0.12); nodes.push(src);
   } else if (I) for (let t = 0; t < dur; t += 2.4) nodes.push(I.play(midi, t0 + t, { duration: Math.min(3, dur - t + 0.25), gain: 1.6, attack: 0.05, release: 0.3 }));
   else nodes.push(synth(midi, t0, dur, false));
   return { stop: () => nodes.forEach(n => { try { n.stop(); } catch (e) {} }) };
@@ -333,7 +338,7 @@ function droneToggle() {
   drone = { nodes: [], t: 0 }; el("droneBtn").textContent = "Tanpura off"; el("droneBtn").classList.add("primary");
   loadSounds().then(() => {
     if (!drone) return;
-    if (SMP.tan && (S.rz.first || "Pa") === "Pa") { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = SMP.tan; src.loop = true; src.playbackRate.value = Math.pow(2, (sa() - 12 - 39.66) / 12); g.gain.value = 0.8; src.connect(g); g.connect(ac.destination); src.start(); drone.nodes.push(src); return; }
+    if (SMP.tan && (S.rz.first || "Pa") === "Pa") { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = SMP.tan; src.loop = true; src.playbackRate.value = Math.pow(2, (sa() - 12 - 39.66) / 12); g.gain.value = 0.8; src.connect(g); g.connect(bus("tan")); src.start(); drone.nodes.push(src); return; }
     const seq = [sa() + ({ Pa: 7, Ma: 5, Ni: 11 }[S.rz.first] || 7), sa() + 12, sa() + 12, sa()]; let i = 0;
     const pluck = () => { if (!drone) return; const m = seq[i++ % 4]; drone.nodes.push(SF.tan ? SF.tan.play(m, ac.currentTime, { gain: 0.9, duration: 3 }) : synth(m, ac.currentTime, 2.6, true)); if (drone.nodes.length > 8) drone.nodes.shift(); };
     pluck(); drone.t = setInterval(pluck, 1100);
@@ -922,7 +927,7 @@ function hit(name, t, first) {
   const b = TB.buf[name]; if (!b) return;
   const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = b;
   if (["na", "na_open", "tun"].includes(name)) { let st = (sa() + 12 - 61.5) % 12; if (st > 6) st -= 12; if (st < -6) st += 12; src.playbackRate.value = Math.pow(2, st / 12); }
-  g.gain.value = (S.rz.tvol || 80) / 100 * (first ? 1 : 0.75) * (0.85 + Math.random() * 0.15); src.connect(g); g.connect(ac.destination); src.start(t + Math.random() * 0.008);
+  g.gain.value = (first ? 1 : 0.75) * (0.85 + Math.random() * 0.15); src.connect(g); g.connect(bus("tabla")); src.start(t + Math.random() * 0.008);
 }
 async function rzToggle() {
   if (rz) { rzStop(); render(); return; }
@@ -986,7 +991,7 @@ function vRiyaz() {
     ${z.pat.startsWith("saved:") ? `<div class="row mt-2"><button class="btn sm" onclick="rzDel()">Delete this pattern</button></div>` : ""}
     <div class="notes !grid-cols-8 mt-3" id="rzNotes">${seq.map(m => `<div><b>${m === null ? "–" : swarName(m)}</b>${m === null ? "" : midiName(m)}</div>`).join("") || '<span class="dim col-span-8">No notes read. Check spelling.</span>'}</div></div>
   <div class="card"><div class="row justify-between"><h2 class="m-0">Tabla</h2><div class="row"><button class="btn sm ${z.tabla ? "primary" : ""}" onclick="rzSet('tabla',${!z.tabla})">${z.tabla ? "On" : "Off"}</button>${sel("taal", Object.keys(TAALS), "w-[170px]")}</div></div>
-    <div class="row mt-2"><span class="dim text-[13px]">Volume</span><input type="range" min="20" max="100" value="${z.tvol || 80}" class="w-[140px] !p-0" onchange="rzSet('tvol',this.value)"><span class="dim text-[13px]">${TB.p && !TB.ok ? "Tabla recordings did not load. Open tool from hosted link or ./gig.sh." : "Recorded tabla hits, tuned to your Sa."}</span></div>
+    <div class="row mt-2"><span class="dim text-[13px]">${TB.p && !TB.ok ? "Tabla recordings did not load. Open tool from hosted link or ./gig.sh." : "Recorded tabla hits, tuned to your Sa."}</span></div>
     <div class="notes !grid-cols-8 mt-3" id="rzBols">${taal.map((b, i) => `<div><b>${b.join("")}</b>${i + 1}</div>`).join("")}</div></div>
   <div class="card"><div class="row justify-between"><h2 class="m-0">Tanpura</h2><div class="row"><button class="btn sm ${drone ? "primary" : ""}" onclick="droneToggle();render()">${drone ? "On" : "Off"}</button>${sel("first", [["Pa", "Real tanpura (Pa Sa Sa Sa)"], ["Ma", "Plucked: Ma Sa Sa Sa"], ["Ni", "Plucked: Ni Sa Sa Sa"]], "w-[170px]")}</div></div>
     <div class="dim text-[13px] mt-1.5">Background drone. Keeps you on right note. First option is a real recorded tanpura.</div></div>`;
