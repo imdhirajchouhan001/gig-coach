@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gig Coach</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+const C = n => `rgb(var(--c-${n}) / <alpha-value>)`;
+tailwind.config = { darkMode: "class", theme: { extend: { colors: Object.fromEntries(["stage", "panel", "panel2", "line", "ink", "dim", "accent", "onaccent", "good", "bad", "warn", "pit"].map(n => [n, C(n)])) } } };
+if (localStorage.getItem("gigcoach-theme") === "dark") document.documentElement.classList.add("dark");
+</script>
+<style type="text/tailwindcss">
+:root{--c-stage:247 247 245;--c-panel:255 255 255;--c-panel2:240 240 236;--c-line:222 221 215;--c-ink:28 27 25;--c-dim:98 95 88;--c-accent:79 70 229;--c-onaccent:255 255 255;--c-good:21 128 61;--c-bad:185 28 28;--c-warn:180 83 9;--c-pit:244 244 241}
+html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 52 60;--c-ink:237 237 240;--c-dim:160 160 171;--c-accent:129 140 248;--c-onaccent:18 18 20;--c-good:111 207 142;--c-bad:248 113 113;--c-warn:251 146 60;--c-pit:14 14 16}
+:root{--good:rgb(var(--c-good));--bad:rgb(var(--c-bad));--warn:rgb(var(--c-warn));--accent:rgb(var(--c-accent));--panel2:rgb(var(--c-panel2));--text:rgb(var(--c-ink))}
+@layer base {
+  body { @apply m-0 bg-stage text-ink text-[15px] leading-normal font-sans; }
+  h2 { @apply text-base font-semibold mb-2.5; }
+  h3 { @apply text-xs font-semibold uppercase tracking-wider text-dim mt-3.5 mb-1.5; }
+  table { @apply w-full border-collapse; }
+  td, th { @apply px-2 py-1.5 border-b border-line text-left text-sm; }
+  th { @apply text-dim font-medium text-xs; }
+  textarea, input, select { @apply w-full bg-pit border border-line text-ink rounded-lg p-2; }
+  textarea { @apply min-h-[150px] font-mono text-[13px]; }
+  canvas { @apply w-full block rounded-lg bg-pit; }
+  a { @apply text-accent underline; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { @apply outline outline-2 outline-accent outline-offset-1; }
+}
+@layer components {
+  .topbar { @apply flex items-center gap-5 px-5 py-3 border-b border-line sticky top-0 bg-stage z-10; }
+  .topbar h1 { @apply text-lg font-bold m-0 text-accent tracking-wide; }
+  #nav { @apply flex gap-1 flex-1 flex-wrap; }
+  #nav button { @apply bg-transparent border-0 text-dim px-3.5 py-2 rounded-lg cursor-pointer; }
+  #nav button.on { @apply bg-panel2 text-ink; }
+  .wrap { @apply grid gap-5 p-5 mx-auto max-w-[1280px] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]; }
+  .card { @apply bg-panel border border-line rounded-xl p-4 mb-4 shadow-sm dark:shadow-none; }
+  .btn { @apply bg-panel2 border border-line text-ink px-3.5 py-2 rounded-lg cursor-pointer hover:border-accent; }
+  .btn.primary { @apply bg-accent text-onaccent border-accent font-semibold; }
+  .btn.sm { @apply px-2.5 py-1 text-[13px]; }
+  .row { @apply flex gap-2 items-center flex-wrap; }
+  .dim { @apply text-dim; } .good { @apply text-good; } .bad { @apply text-bad; } .warn { @apply text-warn; }
+  .big { @apply text-[44px] font-bold leading-none tabular-nums; }
+  tr.click { @apply cursor-pointer hover:bg-panel2; }
+  .pill { @apply inline-block px-2 rounded-full text-xs border border-line text-dim; }
+  .pill.s1 { @apply text-warn border-warn; } .pill.s2 { @apply text-accent border-accent; } .pill.s3 { @apply text-good border-good; }
+  .step { @apply flex gap-3 p-2.5 rounded-lg border border-transparent; }
+  .step.active { @apply border-accent bg-panel2; }
+  .step.done { @apply opacity-50; }
+  .step .n { @apply w-[26px] h-[26px] rounded-full bg-panel2 grid place-items-center text-[13px] flex-none; }
+  .step.active .n { @apply bg-accent text-onaccent font-bold; }
+  .bar { @apply h-2.5 bg-panel2 rounded-full overflow-hidden; }
+  .bar i { @apply block h-full bg-accent; }
+  .drill { @apply font-mono text-sm whitespace-pre-wrap bg-pit rounded-lg p-3 max-h-[340px] overflow-auto; }
+  .drill.stage { @apply text-xl leading-relaxed max-h-none font-sans; }
+  .notes { @apply grid grid-cols-8 gap-1.5; }
+  .notes div { @apply bg-panel2 rounded-lg px-1 py-2 text-center text-xs; }
+  .notes div.now { @apply outline outline-2 outline-accent; }
+  .notes b { @apply block text-[15px]; }
+  .cents { @apply h-3.5 bg-panel2 rounded-full relative my-2; }
+  .cents::before { content: ""; @apply absolute left-[35%] w-[30%] inset-y-0 bg-good/25 rounded-full; }
+  .chip { @apply inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-panel2 border border-line cursor-pointer hover:border-accent; }
+  .chip b { @apply text-accent text-sm; }
+  .goalbar { @apply h-2.5 bg-panel2 rounded-full relative; }
+  .goalbar i { @apply block h-full bg-accent rounded-full; }
+  .goalbar u { @apply absolute -top-1 w-0.5 h-[18px] bg-ink/70; }
+  .cents i { @apply absolute -top-[3px] w-1 h-5 bg-ink rounded-sm left-1/2; }
+}
+@media print { aside, .topbar, .noprint { display: none !important; } body, .card { background: #fff !important; color: #000 !important; border: 0 !important; } .wrap { display: block !important; } td, .dim { color: #000 !important; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <h1>GIG COACH</h1>
+  <nav id="nav"></nav>
+  <div id="chips" class="row"></div>
+  <button class="btn sm" id="themeBtn" title="Switch light and dark mode"></button>
+  <span id="saveState" class="text-xs text-dim hidden lg:inline"></span>
+</header>
+<div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-ink text-stage font-semibold px-4 py-2 rounded-lg shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-20"></div>
+<div class="wrap">
+  <main id="main"></main>
+  <aside>
+    <div class="card">
+      <div class="row justify-between">
+        <h2 class="m-0">Live voice</h2>
+        <div class="row">
+          <button class="btn sm" id="droneBtn">Drone B</button>
+          <button class="btn sm primary" id="micBtn">Mic on</button>
+        </div>
+      </div>
+      <div class="row mt-3 items-end">
+        <div class="big" id="noteName">–</div>
+        <div><div id="swar" class="dim">Sing or hum</div><div id="zone" class="dim"></div></div>
+      </div>
+      <div class="cents"><i id="needle"></i></div>
+      <div class="row dim justify-between text-xs"><span>flat</span><span id="centsTxt">0 cents</span><span>sharp</span></div>
+      <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
+      <div class="dim text-xs mt-1.5">Green band = power zone F♯3–B3. Red band = break zone C4–E4. Use headphones when drone or backing track plays.</div>
+    </div>
+    <div class="card" id="takeCard">
+      <h2>Record a take</h2>
+      <div class="dim text-[13px]">Sing one song or hook. Tool measures range, tuning, time in break zone.</div>
+      <div class="row mt-2.5">
+        <select id="takeSong" class="flex-1"></select>
+        <button class="btn primary" id="takeBtn">Start take</button>
+      </div>
+      <div id="takeOut" class="mt-2.5"></div>
+    </div>
+  </aside>
+</div>
+<script>
+"use strict";
+/* ---------- data ---------- */
+const SEED = [
+ ["Gulabi Aankhen","The Train","Retro"],["Pehla Nasha","Jo Jeeta Wohi Sikandar","Warm"],["Kala Chashma","Baar Baar Dekho","Party"],
+ ["Yeh Shaam Mastani","Kati Patang","Retro"],["Tum Se Hi","Jab We Met","Warm"],["Gallan Goodiyan","Dil Dhadakne Do","Party"],
+ ["Pal Pal Dil Ke Paas","Blackmail","Retro"],["Kesariya","Brahmastra","Warm"],["Badtameez Dil","Yeh Jawaani Hai Deewani","Party"],
+ ["Mere Sapno Ki Rani","Aradhana","Retro"],["Ilahi","Yeh Jawaani Hai Deewani","Warm"],["Balam Pichkari","Yeh Jawaani Hai Deewani","Party"],
+ ["Ek Ladki Ko Dekha","1942: A Love Story","Retro"],["Tera Yaar Hoon Main","Sonu Ke Titu Ki Sweety","Warm"],["London Thumakda","Queen","Party"],
+ ["Chura Liya Hai Tumne","Yaadon Ki Baaraat","Retro"],["Raabta","Agent Vinod","Warm"],["Sauda Khara Khara","Good Newwz","Party"],
+ ["Papa Kehte Hain","Qayamat Se Qayamat Tak","Retro"],["Kabira","Yeh Jawaani Hai Deewani","Warm"],["Morni Banke","Badhaai Ho","Party"],
+ ["Yeh Dosti","Sholay","Retro"],["Tera Ban Jaunga","Kabir Singh","Warm"],["Mundian To Bach Ke","Panjabi MC","Party"],
+ ["O Mere Dil Ke Chain","Mere Jeevan Saathi","Retro"],["Tum Hi Ho","Aashiqui 2","Warm"],["Dil Chori","Sonu Ke Titu Ki Sweety","Party"],
+ ["Roop Tera Mastana","Aradhana","Retro"],["Channa Mereya","Ae Dil Hai Mushkil","Warm"],["High Rated Gabru","Guru Randhawa","Party"],
+ ["Neele Neele Ambar Par","Kalaakaar","Retro"],["Hawayein","Jab Harry Met Sejal","Warm"],["Laccentghini","The Doorbeen","Party"],
+ ["Ek Ajnabee Haseena Se","Ajanabee","Retro"],["Tujhe Kitna Chahne Lage","Kabir Singh","Warm"],["Brown Munde","AP Dhillon","Party"],
+ ["Chala Jata Hoon","Mere Jeevan Saathi","Retro"],["Apna Bana Le","Bhediya","Warm"],["Softly","Karan Aujla","Party"],
+ ["Yeh Raatein Yeh Mausam","Dilli Ka Thug","Retro"],["Saibo","Shor in the City","Warm"],["Tauba Tauba","Bad Newz","Party"],
+ ["Lag Ja Gale","Woh Kaun Thi","Retro"],["Iktara","Wake Up Sid","Warm"],["Kar Gayi Chull","Kapoor & Sons","Party"],
+ ["Dil Kya Kare","Julie","Retro"],["Khairiyat","Chhichhore","Warm"],["Ainvayi Ainvayi","Band Baaja Baaraat","Party"],
+ ["Aane Wala Pal","Gol Maal","Retro"],["Tum Jo Aaye","Once Upon a Time in Mumbaai","Warm"]
+,
+ ["Kal Ho Naa Ho","Kal Ho Naa Ho","Requests"],["Tujhe Dekha To","Dilwale Dulhania Le Jayenge","Requests"],["Pehli Nazar Mein","Race","Requests"],
+ ["Tera Hone Laga Hoon","Ajab Prem Ki Ghazab Kahani","Requests"],["Dil Diyan Gallan","Tiger Zinda Hai","Requests"],["Zaalima","Raees","Requests"],
+ ["Kun Faya Kun","Rockstar","Requests"],["Tum Mile","Tum Mile","Requests"],["Abhi Mujh Mein Kahin","Agneepath","Requests"],
+ ["Samjhawan","Humpty Sharma Ki Dulhania","Requests"],["Humsafar","Badrinath Ki Dulhania","Requests"],["Bulleya","Ae Dil Hai Mushkil","Requests"],
+ ["Jashn-E-Bahaara","Jodhaa Akbar","Requests"],["Sajni","Laapataa Ladies","Requests"],["Husn","Anuv Jain","Requests"],
+ ["Maan Meri Jaan","King","Requests"],["Excuses","AP Dhillon","Requests"],["Pasoori","Coke Studio","Requests"],
+ ["Khaabon Ke Parinday","Zindagi Na Milegi Dobara","Requests"],["Jeene Laga Hoon","Ramaiya Vastavaiya","Requests"]
+];
+const SONG_MIN = 3.75, GOAL = 50;
+/* 12 levels. pat = drone pattern (semitones above Sa B2), hold = seconds per note, pass = drone score to level up, chg = chord changes per minute to level up. */
+const PAT = [[0,2,4,5,7,9,11,12],[12,11,9,7,5,4,2,0],[0,4,2,5,4,7,5,9],[0,7,12,7,4,12,5,0],[0,1,3,5,7,8,10,12],[7,9,11,12,14,16,14,12]];
+const PATNAME = ["Scale up","Scale down","Thirds","Jumps","Komal swar (Bhairavi)","Upper zone into break"];
+const YT = q => "https://www.youtube.com/results?search_query=" + encodeURIComponent("Jacobs Vocal Academy " + q);
+const LV = [
+ {pat:0,hold:5,pass:50,chg:30,pairs:["G → C","C → D","Em → Am","G → D"],voice:["10 minute vocal warm up","pitch accuracy exercise"],g:"Open chords clean. Every string rings. Strum D–DU–UDU with metronome 70.",th:["Notes on strings 6 and 5","Open string 6 = E. Frets go E F F♯ G G♯ A A♯ B C. String 5 starts at A. Every barre chord takes its name from these two strings. Say names aloud, frets 0–8, daily."]},
+ {pat:1,hold:5,pass:55,chg:40,pairs:["G → C","D → Em","Am → C","A → D"],voice:["daily singing exercises","breath support exercise"],g:"Same chords, metronome 85. Change on beat, never pause strumming hand.",th:["Number system","Major key has 7 chords. Numbers 1, 4, 5 are major; 2, 3, 6 are minor. Key of G: G(1) Am(2) Bm(3) C(4) D(5) Em(6). Most party songs use only 1, 4, 5, 6m."]},
+ {pat:2,hold:4,pass:55,chg:40,pairs:["C → Fmaj7","Am → F (4-string)","D → Bm7","E → A"],voice:["resonance exercises","pitch accuracy exercise"],g:"Small F (strings 1–4, index bars 2 strings). First step to barre.",th:["Capo maths","Capo on fret N raises every shape by N semitones. Your Sa is B. Capo 4 + G shapes = key of B. Capo 2 + A shapes = key of B. Capo lets easy shapes sound in your key."]},
+ {pat:2,hold:4,pass:60,chg:45,pairs:["C → F (small)","G → Bm (small)","Am → F (small)","F → G"],voice:["resonance exercises","breath support exercise"],g:"Barre prep: index flat across fret 5, pick each string, fix buzzing ones. 3 minutes daily. Fret 5 is easier than fret 1.",th:["Why 1–5–6m–4","G D Em C, or C G Am F: same pattern, different key. Learn a song as numbers, not letters. Then any key is same song."]},
+ {pat:3,hold:4,pass:60,chg:30,pairs:["E → F (full barre)","F → C","Bm (barre) → G","Am → Bm (barre)"],voice:["mixed voice exercises","resonance exercises"],g:"Full F and Bm. Thumb behind neck middle, elbow in, index rolled onto bony edge. Squeeze 5 s, release 5 s, 10 reps.",th:["E-shape barre","Full F = E chord shape moved up 1 fret with index as nut. Same shape fret 3 = G, fret 5 = A, fret 7 = B. Root on string 6. One shape gives 12 major chords."]},
+ {pat:3,hold:3,pass:60,chg:40,pairs:["F → G (barre 3)","Bm → A","F → Am","G (barre) → C"],voice:["mixed voice exercises","vocal agility exercise"],g:"Barre chords inside real songs. Pick 2 songs from setlist with F or Bm.",th:["A-shape barre","Bm = Am shape moved up 2 frets. Root on string 5. Fret 2 = B, fret 4 = C♯, fret 7 = E. E-shape + A-shape cover every chord in every key."]},
+ {pat:4,hold:4,pass:60,chg:40,pairs:["B → E","F♯m → B","C♯m → A","E → F♯"],voice:["mixed voice exercises","vocal agility exercise"],g:"Key of B without capo: B, E, F♯, G♯m, C♯m. All barre. This is your home key.",th:["Minor keys","Every major key has a relative minor on 6. Key of B major shares chords with G♯ minor. Sad or soft songs often start on 6m."]},
+ {pat:4,hold:3,pass:65,chg:45,pairs:["B → F♯","G♯m → E","C♯m → F♯","B → G♯m"],voice:["expand vocal range","vocal agility exercise"],g:"Loop B – F♯ – G♯m – E for 5 minutes without stopping.",th:["Transposing for your voice","Original key rarely fits. Use Record a take, get semitone shift, then use chord box in song page. Tool shows new chords and best capo."]},
+ {pat:5,hold:4,pass:60,chg:50,pairs:["B → E","E → F♯","G♯m → C♯m","F♯ → B"],voice:["expand vocal range","mixed voice exercises"],g:"Sing while playing. Rule: hand runs on autopilot first. Speak lyrics over strumming, then sing.",th:["Rhythm feels","4/4 keherwa feel for most Bollywood. 6/8 dadra feel for many retro songs: count 1-2-3 4-5-6. Wrong feel sounds wrong even with right chords."]},
+ {pat:5,hold:3,pass:65,chg:50,pairs:["Any 4 chords of this week's song"],voice:["vibrato exercise","expand vocal range"],g:"Dynamics: verse soft with palm mute, chorus open and loud. Percussive slap on beats 2 and 4.",th:["Dynamics","Guitar volume tells audience where chorus is. Soft verse, loud chorus, one stop before last hook. Solo performer has no band; dynamics are your arrangement."]},
+ {pat:3,hold:3,pass:70,chg:55,pairs:["Any 4 chords of this week's song"],voice:["vibrato exercise","vocal agility exercise"],g:"Colour chords: sus2, sus4, add9 on long chords. Intro riff for 5 songs.",th:["Colour chords","Dsus4, Asus2, Cadd9 add movement on a held chord without changing harmony. Use on last bar before chorus."]},
+ {pat:5,hold:3,pass:70,chg:60,pairs:["Any 4 chords of this week's song"],voice:["vibrato exercise","mixed voice exercises"],g:"Medleys: join 3 songs in same key without stopping. Fingerstyle intro for 3 slow songs.",th:["Set building","Group songs by key and tempo. Same capo for 3 songs in a row. Start medium, peak at 70% of set, end on a sing-along."]}
+];
+const lv = () => LV[Math.min(12, Math.max(1, S.level || 1)) - 1];
+const NOTE = ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"];
+const SWAR = ["Sa","re","Re","ga","Ga","ma","Ma","Pa","dha","Dha","ni","Ni"];
+const SA = 11; // B
+const today = () => new Date().toLocaleDateString("en-CA");
+const addDays = (d, n) => { const t = new Date(d + "T12:00"); t.setDate(t.getDate() + n); return t.toLocaleDateString("en-CA"); };
+let S = null, view = "today", openSong = null;
+
+function fresh() {
+  return { version: 1, songs: SEED.map((s, i) => ({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, lyrics: "", chords: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null })), sessions: [], drills: [], level: 1, days: {}, guitar: [], requests: [], tools: {}, gigs: [] };
+}
+async function load() {
+  try { const r = await fetch("api/state"); if (r.ok) { hasServer = true; const j = await r.json(); if (j && j.songs) S = j; } } catch (e) {}
+  if (!S) { try { S = JSON.parse(localStorage.getItem("gigcoach")); } catch (e) {} }
+  if (!S || !S.songs) S = fresh();
+  S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.gigs = S.gigs || [];
+  SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, lyrics: "", chords: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
+  render();
+}
+let saveT = null, hasServer = false;
+function save() {
+  localStorage.setItem("gigcoach", JSON.stringify(S));
+  clearTimeout(saveT);
+  if (!hasServer) { el("saveState").textContent = "Saved in this browser"; return; }
+  saveT = setTimeout(async () => {
+    try { const r = await fetch("api/state", { method: "POST", body: JSON.stringify(S) }); el("saveState").textContent = r.ok ? "Saved " + new Date().toLocaleTimeString() : "Save failed"; }
+    catch (e) { el("saveState").textContent = "Saved in browser only"; }
+  }, 400);
+}
+
+/* ---------- song status ---------- */
+function status(s) {
+  const blind = s.recalls.filter(r => r.level === 3).slice(-2);
+  const memorised = blind.length === 2 && blind.every(r => r.r === "clean");
+  let streak = 0; for (let i = s.runs.length - 1; i >= 0 && s.runs[i].clean; i--) streak++;
+  if (memorised && streak >= 3 && s.keyShift !== null) return 3;
+  if (memorised) return 2;
+  if (s.recalls.length || s.runs.length || s.takes.length) return 1;
+  return 0;
+}
+const STATUS = ["New", "Learning", "Memorised", "Stage-ready"];
+const pill = s => `<span class="pill s${status(s)}">${STATUS[status(s)]}</span>`;
+const readyCount = () => S.songs.filter(s => s.set !== "Requests" && status(s) === 3).length;
+const bankCount = () => S.songs.filter(s => s.set === "Requests" && status(s) >= 2).length;
+function verdict(n) {
+  if (n >= 50) return ["good", "Full 50-song repertoire. Take requests, play 3-hour events."];
+  if (n >= 24) return ["good", "Ready for 90-minute paid gig. " + (50 - n) + " more for full repertoire."];
+  if (n >= 12) return ["warn", "Ready for 45-minute café set. " + (24 - n) + " more songs for 90 minutes."];
+  if (n >= 5) return ["warn", "Ready for open mic (5 songs). " + (12 - n) + " more for 45-minute set."];
+  return ["bad", "Not gig-ready yet. " + (5 - n) + " more stage-ready songs for open mic."];
+}
+function nextSongs(k) {
+  const t = today();
+  return S.songs.filter(s => status(s) < 3)
+    .map((s, i) => ({ s, k: (s.due && s.due <= t ? 0 : status(s) > 0 ? (s.due ? 2 : 1) : 3) * 100 + i }))
+    .sort((a, b) => a.k - b.k).slice(0, k).map(x => x.s);
+}
+
+/* ---------- pitch engine ---------- */
+function detectPitch(buf, sr) {
+  const N = buf.length, half = N >> 1;
+  let rms = 0; for (let i = 0; i < N; i++) rms += buf[i] * buf[i];
+  if (Math.sqrt(rms / N) < 0.012) return null;
+  const tauMin = Math.floor(sr / 700), tauMax = Math.min(half - 1, Math.floor(sr / 70));
+  const d = new Float32Array(tauMax + 2); let run = 0, best = -1;
+  for (let tau = 1; tau <= tauMax + 1; tau++) {
+    let sum = 0; for (let i = 0; i < half; i++) { const x = buf[i] - buf[i + tau]; sum += x * x; }
+    run += sum; d[tau] = run ? sum * tau / run : 1;
+  }
+  for (let tau = tauMin; tau <= tauMax; tau++) {
+    if (d[tau] < 0.15) { while (tau + 1 <= tauMax && d[tau + 1] < d[tau]) tau++; best = tau; break; }
+  }
+  if (best < 0) return null;
+  const a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c;
+  const shift = den ? (a - c) / (2 * den) : 0;
+  return sr / (best + shift);
+}
+window.__detect = detectPitch;
+const hzToMidi = hz => 69 + 12 * Math.log2(hz / 440);
+const midiName = m => NOTE[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+const midiSwar = m => SWAR[(((m - SA) % 12) + 12) % 12];
+
+let ac = null, analyser = null, micOn = false, buf = null, timer = null, capture = null, drone = null;
+const hist = []; // recent midi values (or null)
+const listeners = new Set();
+async function micToggle() {
+  if (micOn) { clearInterval(timer); micOn = false; el("micBtn").textContent = "Mic on"; el("swar").textContent = "Mic is off"; return; }
+  try {
+    ac = ac || new AudioContext();
+    await ac.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    analyser = ac.createAnalyser(); analyser.fftSize = 2048;
+    ac.createMediaStreamSource(stream).connect(analyser);
+    buf = new Float32Array(analyser.fftSize);
+    micOn = true; el("micBtn").textContent = "Mic off";
+    timer = setInterval(tick, 40);
+  } catch (e) { el("swar").innerHTML = '<span class="bad">Mic blocked. Allow microphone for localhost.</span>'; }
+}
+function tick() {
+  analyser.getFloatTimeDomainData(buf);
+  const hz = detectPitch(buf, ac.sampleRate);
+  onPitch(hz ? hzToMidi(hz) : null);
+}
+function onPitch(m) {
+  hist.push(m); if (hist.length > 250) hist.shift();
+  if (capture) capture.frames.push(m);
+  listeners.forEach(f => f(m));
+  drawMeter(m);
+}
+const tc = (n, a) => `rgb(${getComputedStyle(document.documentElement).getPropertyValue("--c-" + n).trim()} / ${a})`;
+function setTheme(flip) {
+  const h = document.documentElement; if (flip) { h.classList.toggle("dark"); localStorage.setItem("gigcoach-theme", h.classList.contains("dark") ? "dark" : "light"); }
+  el("themeBtn").textContent = h.classList.contains("dark") ? "Light mode" : "Dark mode"; drawMeter(null);
+}
+function drawMeter(m) {
+  if (m !== null) {
+    const near = Math.round(m), cents = Math.round((m - near) * 100);
+    el("noteName").textContent = midiName(near);
+    el("swar").textContent = midiSwar(near) + " (Sa = B)";
+    const z = m >= 53.5 && m <= 59.5 ? ["good", "Power zone"] : m > 59.5 && m <= 64.5 ? ["bad", "Break zone: go light, do not push"] : m > 64.5 ? ["warn", "Above break: thin"] : ["dim", "Low register"];
+    el("zone").className = z[0]; el("zone").textContent = z[1];
+    el("needle").style.left = (50 + cents) + "%";
+    el("needle").style.background = Math.abs(cents) <= 15 ? "var(--good)" : "var(--bad)";
+    el("centsTxt").textContent = (cents > 0 ? "+" : "") + cents + " cents" + (Math.abs(cents) <= 15 ? " ✓" : cents > 0 ? " sharp" : " flat");
+  }
+  const c = el("trace"), g = c.getContext("2d"), W = c.width, H = c.height, lo = 43, hi = 68;
+  const y = v => H - (v - lo) / (hi - lo) * H;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = tc("good", .18); g.fillRect(0, y(59.5), W, y(53.5) - y(59.5));
+  g.fillStyle = tc("bad", .15); g.fillRect(0, y(64.5), W, y(59.5) - y(64.5));
+  g.strokeStyle = tc("ink", .08); g.fillStyle = tc("dim", 1); g.font = "18px sans-serif";
+  for (let n = lo + 1; n < hi; n++) { g.beginPath(); g.moveTo(0, y(n)); g.lineTo(W, y(n)); g.stroke(); if ([47, 54, 59, 64].includes(n)) g.fillText(midiName(n), 6, y(n) + 6); }
+  g.strokeStyle = tc("accent", 1); g.lineWidth = 4; g.beginPath(); let pen = false;
+  hist.forEach((v, i) => { if (v === null || v < lo || v > hi) { pen = false; return; } const x = i / 250 * W; if (pen) g.lineTo(x, y(v)); else g.moveTo(x, y(v)); pen = true; });
+  g.stroke();
+}
+function droneToggle() {
+  ac = ac || new AudioContext(); ac.resume();
+  if (drone) { drone.forEach(o => o.stop()); drone = null; el("droneBtn").textContent = "Drone B"; return; }
+  const out = ac.createGain(); out.gain.value = 0.12;
+  const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900; lp.connect(out); out.connect(ac.destination);
+  drone = [123.47, 185.0, 246.94].map((f, i) => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; const g = ac.createGain(); g.gain.value = i === 1 ? 0.5 : 1; o.connect(g); g.connect(lp); o.start(); return o; });
+  el("droneBtn").textContent = "Drone off";
+}
+
+/* ---------- take analysis ---------- */
+function analyse(frames) {
+  const v = frames.filter(x => x !== null);
+  if (v.length < 50) return null;
+  const sorted = [...v].sort((a, b) => a - b), q = p => sorted[Math.floor(p * (sorted.length - 1))];
+  let stable = 0, tuned = 0, last = [];
+  frames.forEach(m => {
+    if (m === null) { last = []; return; }
+    last.push(m); if (last.length > 6) last.shift();
+    if (last.length === 6 && Math.abs(m - last[0]) < 0.3) { stable++; if (Math.abs(m - Math.round(m)) <= 0.15) tuned++; }
+  });
+  const p5 = q(0.05), p95 = q(0.95);
+  let shift = 0;
+  if (p95 > 60) shift = -Math.ceil(p95 - 59.5); else if (p95 < 55) shift = Math.floor(59 - p95);
+  if (shift < 0) shift = Math.max(shift, Math.ceil(47 - p5));
+  return { secs: Math.round(v.length * 0.04), p5: +p5.toFixed(1), p95: +p95.toFixed(1), med: +q(0.5).toFixed(1), inTune: stable > 20 ? Math.round(tuned / stable * 100) : null,
+    breakPct: Math.round(v.filter(x => x > 59.5 && x <= 64.5).length / v.length * 100), highPct: Math.round(v.filter(x => x > 64.5).length / v.length * 100), shift };
+}
+window.__analyse = analyse;
+function takeReport(t) {
+  const tune = t.inTune === null ? '<span class="dim">Not enough held notes</span>' : `<b class="${t.inTune >= 70 ? "good" : t.inTune >= 55 ? "warn" : "bad"}">${t.inTune}%</b> of held notes within ±15 cents (target 70%)`;
+  const fixes = [];
+  if (t.shift < 0) fixes.push(`Top notes sit in break zone. Lower key by ${-t.shift} semitone${t.shift < -1 ? "s" : ""}.`);
+  if (t.shift > 0) fixes.push(`Song sits low; voice will not carry in party noise. Raise key by ${t.shift} semitone${t.shift > 1 ? "s" : ""}.`);
+  if (t.shift === 0 && t.breakPct <= 15) fixes.push("Key fits your voice. Keep it.");
+  if (t.inTune !== null && t.inTune < 55) fixes.push("Tuning weak. Sing hook slowly on \"mm\" with drone or track before words.");
+  if (t.highPct > 5) fixes.push("Notes above E4 are thin. Avoid or flip to light head voice.");
+  return `<table><tr><td>Tuning</td><td>${tune}</td></tr><tr><td>Range used</td><td>${midiName(Math.round(t.p5))} – ${midiName(Math.round(t.p95))}, centre ${midiName(Math.round(t.med))}</td></tr>
+  <tr><td>Break zone</td><td><b class="${t.breakPct > 25 ? "bad" : "good"}">${t.breakPct}%</b> of singing time</td></tr></table>
+  <div class="mt-2">${fixes.map(f => "• " + f).join("<br>")}</div>`;
+}
+function takeToggle() {
+  if (!micOn) { el("takeOut").innerHTML = '<span class="warn">Turn mic on first.</span>'; return; }
+  if (!capture) { capture = { frames: [] }; el("takeBtn").textContent = "Stop take"; el("takeOut").innerHTML = '<span class="dim">Recording… sing now.</span>'; return; }
+  const t = analyse(capture.frames); capture = null; el("takeBtn").textContent = "Start take";
+  if (!t) { el("takeOut").innerHTML = '<span class="warn">Too little voice heard. Check mic level.</span>'; return; }
+  const s = S.songs.find(x => x.id === el("takeSong").value);
+  if (s) { s.takes.push({ d: today(), ...t }); if (s.keyShift === null && t.shift === 0) s.keyShift = 0; save(); }
+  el("takeOut").innerHTML = takeReport(t);
+  if (view !== "today") render();
+}
+
+/* ---------- drone drill ---------- */
+const drillSeq = () => PAT[lv().pat].map(o => [47 + o, SWAR[o % 12] + (o >= 12 ? "'" : "")]);
+let DRILL = [], drill = null;
+function drillStart() {
+  if (!micOn) { el("drillMsg").innerHTML = '<span class="warn">Turn mic on first. Drone on, headphones in.</span>'; return; }
+  DRILL = drillSeq(); const HOLD = lv().hold;
+  drill = { i: 0, res: [], frames: [], left: HOLD };
+  const step = () => {
+    if (!drill) return;
+    drill.left -= 0.25;
+    if (drill.left <= 0) {
+      const tgt = DRILL[drill.i][0], f = drill.frames.filter(x => x !== null && Math.abs(x - tgt) < 2);
+      const pct = f.length ? Math.round(f.filter(x => Math.abs(x - tgt) <= 0.15).length / f.length * 100) : 0;
+      const avg = f.length ? Math.round((f.reduce((a, b) => a + b, 0) / f.length - tgt) * 100) : null;
+      drill.res.push({ n: DRILL[drill.i][1], pct, avg }); drill.i++; drill.frames = []; drill.left = HOLD;
+      if (drill.i >= DRILL.length) {
+        const score = Math.round(drill.res.reduce((a, r) => a + r.pct, 0) / drill.res.length);
+        S.drills.push({ d: today(), score, lvl: S.level, notes: drill.res }); save();
+        const worst = [...drill.res].sort((a, b) => a.pct - b.pct)[0];
+        el("drillMsg").innerHTML = `Score <b class="${score >= 70 ? "good" : score >= 50 ? "warn" : "bad"}">${score}%</b>. Weakest: <b>${worst.n}</b>${worst.avg === null ? " (not heard)" : `, ${Math.abs(worst.avg)} cents ${worst.avg > 0 ? "sharp" : "flat"}`}. Repeat that note 5 times against drone.`;
+        drill = null; render(); return;
+      }
+    }
+    drillPaint(); setTimeout(step, 250);
+  };
+  drillPaint(); setTimeout(step, 250);
+}
+listeners.add(m => { if (drill) drill.frames.push(m); });
+function drillPaint() {
+  const box = el("drillNotes"); if (!box) return;
+  if (!drill) DRILL = drillSeq();
+  const lastD = S.drills[S.drills.length - 1], last = lastD && lastD.lvl === S.level ? lastD : null;
+  box.innerHTML = DRILL.map((n, i) => {
+    const r = drill ? drill.res[i] : last && last.notes[i];
+    return `<div class="${drill && drill.i === i ? "now" : ""}"><b>${n[1]}</b>${midiName(n[0])}<br>${r ? `<span class="${r.pct >= 70 ? "good" : r.pct >= 50 ? "warn" : "bad"}">${r.pct}%</span>` : drill && drill.i === i ? Math.ceil(drill.left) + "s" : "–"}</div>`;
+  }).join("");
+  if (drill) el("drillMsg").innerHTML = `Hold <b>${DRILL[drill.i][1]}</b> on "aa". Watch needle: stay in green.`;
+}
+
+/* ---------- session ---------- */
+const PLANS = {
+  50: [[5, "Hum warm-up", "Lips closed, \"mm\". Slide low to high and back, 10 times. Then lip trills. No pushing."],
+       [10, "Drone drill", "Drone on, headphones in. Run 8-note drill twice. Fix weakest note."],
+       [10, "Lyric drill", "Songs due today. Go one level harder than last time."],
+       [20, "Sing songs", "Two songs below, standing. First pass on \"mm\" hum, second pass with words. Record a take of each."],
+       [5, "Log", "Mark each song run clean or not. Write one note."]],
+  120: [[10, "Hum warm-up", "\"mm\" slides, lip trills, then hum hook of each song at half volume."],
+        [10, "Drone drill", "Run 8-note drill twice. Fix weakest note."],
+        [30, "New song", "Listen twice. Hum melody with original. Paste lyrics. Find key with Record a take. Lyric drill level 1."],
+        [60, "Run-through", "All memorised and stage-ready songs back to back. Standing, no stopping, no restarting after mistakes. Talk between songs as on stage."],
+        [10, "Review", "Log each song clean or not. Note the three weakest songs for next week."]]
+};
+let sess = null;
+function sessStart(mins) { sess = { mins, i: 0, left: PLANS[mins][0][0] * 60, on: true, start: Date.now() }; sessTick(); render(); }
+function sessTick() {
+  if (!sess) return;
+  if (sess.on && sess.left > 0) sess.left--;
+  const t = el("sessTimer"); if (t) t.textContent = fmt(sess.left) + (sess.left === 0 ? " — time up, press Next" : "");
+  setTimeout(sessTick, 1000);
+}
+const fmt = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+function sessNext() {
+  sess.i++;
+  if (sess.i >= PLANS[sess.mins].length) { S.sessions.push({ d: today(), minutes: Math.max(1, Math.round((Date.now() - sess.start) / 60000)), plan: sess.mins }); sess = null; save(); }
+  else sess.left = PLANS[sess.mins][sess.i][0] * 60;
+  render();
+}
+
+/* ---------- lyric drill ---------- */
+let ld = { level: 0, reveal: false };
+function mask(text, level) {
+  if (level === 0) return text;
+  return text.split("\n").map(line => {
+    const w = line.split(/\s+/).filter(Boolean);
+    if (!w.length) return "";
+    if (level === 1) return w.map(x => x[0] + "_".repeat(Math.max(1, x.length - 1))).join(" ");
+    if (level === 2) return w[0] + " " + "____ ".repeat(Math.max(0, w.length - 1));
+    return "· · ·";
+  }).join("\n");
+}
+function rate(s, r) {
+  s.recalls.push({ d: today(), level: ld.level, r });
+  s.interval = r === "clean" ? Math.min(16, (s.interval || 1) * 2) : r === "shaky" ? Math.max(1, s.interval || 1) : 1;
+  s.due = addDays(today(), s.interval);
+  if (r === "clean" && ld.level < 3) ld.level++;
+  ld.reveal = false; save(); render(); toast(r === "clean" ? "Clean. Next review in " + s.interval + " days" : "Logged. Review again tomorrow");
+}
+
+/* ---------- goal ---------- */
+let toastT = null;
+function toast(msg) { const t = el("toast"); t.textContent = msg; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, 2200); }
+const tuneAvg = () => { const t = S.songs.flatMap(s => s.takes).filter(t => t.inTune !== null).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 8); return t.length ? Math.round(t.reduce((a, x) => a + x.inTune, 0) / t.length) : null; };
+function goal() {
+  const DAY = 864e5, t0 = new Date("2027-01-01T00:00"), t1 = new Date("2027-12-31T23:59"), now = new Date();
+  const frac = Math.min(1, Math.max(0, (now - t0) / (t1 - t0))), tn = tuneAvg(), c = x => Math.min(1, Math.max(0, x));
+  const parts = [
+    { name: "Stage-ready songs", now: readyCount(), target: 50, need: Math.round(50 * frac), pct: c(readyCount() / 50), view: "setlist" },
+    { name: "Stages played", now: S.gigs.length, target: 40, need: Math.round(40 * frac), pct: c(S.gigs.length / 40), view: "progress" },
+    { name: "Song tuning %", now: tn === null ? "no takes" : tn, target: 70, need: Math.round(46 + 24 * frac), pct: tn === null ? 0 : c((tn - 46) / 24), view: "progress" },
+    { name: "Skill level", now: S.level, target: 12, need: 1 + Math.round(11 * frac), pct: c((S.level - 1) / 11), view: "today" }
+  ];
+  return { parts, frac, overall: parts.reduce((a, x) => a + x.pct, 0) / 4, pre: now < t0 ? Math.ceil((t0 - now) / DAY) : 0, left: Math.max(0, Math.ceil((t1 - now) / DAY)) };
+}
+function vGoal() {
+  const g = goal(), pc = Math.round(g.overall * 100), ex = Math.round(g.frac * 100), weak = [...g.parts].sort((a, b) => (a.pct - g.frac) - (b.pct - g.frac))[0];
+  const pace = g.pre ? `<span class="dim">Year starts in ${g.pre} days. Everything logged before 1 Jan is head start.</span>`
+    : pc >= ex ? `<span class="good">On pace. ${g.left} days left.</span>`
+    : `<span class="bad">Behind pace by ${ex - pc} points. ${g.left} days left. Weakest: ${weak.name} (have ${weak.now}, need ${weak.need} by today).</span>`;
+  return `<div class="card"><div class="row justify-between"><h2 class="m-0">Goal · known live singer in Delhi NCR by Dec 2027</h2></div>
+   <div class="row items-end mt-2"><span class="big">${pc}%</span><span class="dim">of the way · year ${ex}% gone</span></div><div class="mt-1.5 mb-3">${pace}</div>
+   ${g.parts.map(x => `<div class="mb-2.5 cursor-pointer" onclick="go('${x.view}')"><div class="row justify-between text-[13px]"><span>${x.name}</span><span><b>${x.now}</b> <span class="dim">/ ${x.target}${g.pre ? "" : " · need " + x.need + " by today"}</span></span></div>
+     <div class="goalbar mt-1"><i style="width:${Math.round(x.pct * 100)}%"></i><u style="left:${ex}%"></u></div></div>`).join("")}
+   <div class="dim text-xs">White line = where you should be today. Tuning bar starts at 46% (measured Nov 2026).</div></div>`;
+}
+function vNext() {
+  const d = today(), L = lv(), first = !S.drills.length && !S.sessions.length;
+  let t, sub, btn;
+  if (first && !micOn) { t = "First time here"; sub = "1. Headphones in. 2. Press Mic on (right panel) and allow microphone. 3. Press Drone B. Then start the drone drill."; btn = `<button class="btn primary" onclick="micToggle().then(render)">Mic on</button>`; }
+  else if (!didVoice(d)) { t = "Next: voice routine"; sub = "10 minutes with video. Humming and warm-up before any singing."; btn = `<a class="btn" href="${YT(L.voice[0])}" target="_blank">Open video</a><button class="btn primary" onclick="tick_('voice')">Done</button>`; }
+  else if (!didDrill(d)) { t = "Next: drone drill"; sub = `${PATNAME[L.pat]}, ${L.hold} s per note. Takes 1 minute.`; btn = `<button class="btn primary" onclick="el('drillNotes').scrollIntoView({block:'center'});drillStart()">Start drill</button>`; }
+  else if (!didGuitar(d)) { t = "Next: guitar"; sub = `One 60-second chord-change count. Target ${L.chg}/min.`; btn = `<button class="btn primary" onclick="go('guitar')">Open guitar</button>`; }
+  else if (!didSongs(d)) { const n = nextSongs(1)[0]; t = "Next: song" + (n ? " · " + esc(n.title) : ""); sub = "One lyric recall, one full run, or one recorded take."; btn = n ? `<button class="btn primary" onclick="open_('${n.id}')">Open song</button>` : ""; }
+  else { t = "All 4 done today"; sub = `Streak ${streak()} days. Optional: run a full session below.`; btn = ""; }
+  return `<div class="card border-accent"><div class="row justify-between"><div class="flex-1 min-w-[220px]"><div class="text-lg font-semibold">${t}</div><div class="dim text-[13px]">${sub}</div></div><div class="row">${btn}</div></div></div>`;
+}
+
+/* ---------- daily tracker ---------- */
+const didDrill = d => S.drills.some(x => x.d === d), didGuitar = d => S.guitar.some(x => x.d === d);
+const didSongs = d => S.songs.some(s => s.recalls.some(r => r.d === d) || s.runs.some(r => r.d === d) || s.takes.some(t => t.d === d));
+const didVoice = d => !!(S.days[d] && S.days[d].voice);
+const dayScore = d => didVoice(d) + didDrill(d) + didGuitar(d) + didSongs(d);
+const kept = d => dayScore(d) >= 2 || !!(S.days[d] && S.days[d].min);
+function streak() { let d = today(), n = 0; if (!kept(d)) d = addDays(d, -1); while (kept(d)) { n++; d = addDays(d, -1); } return n; }
+function gate() {
+  const d7 = [...Array(7)].map((_, i) => addDays(today(), -i)), L = lv(), miss = [];
+  const full = d7.filter(d => dayScore(d) === 4).length;
+  const bd = Math.max(0, ...S.drills.filter(x => d7.includes(x.d) && x.lvl === S.level).map(x => x.score));
+  const bc = Math.max(0, ...S.guitar.filter(x => d7.includes(x.d) && x.lvl === S.level).map(x => x.count));
+  if (full < 5) miss.push(`${full}/5 full days this week`);
+  if (bd < L.pass) miss.push(`drone score ${bd}% (need ${L.pass}%)`);
+  if (bc < L.chg) miss.push(`chord changes ${bc}/min (need ${L.chg})`);
+  return miss;
+}
+window.tick_ = k => { const d = today(); S.days[d] = S.days[d] || {}; S.days[d][k] = !S.days[d][k]; save(); render(); if (S.days[d][k]) toast(dayScore(d) === 4 ? "Full day. Streak " + streak() : "Ticked. " + dayScore(d) + " of 4 today"); };
+window.levelUp = () => { if (S.level < 12 && !gate().length) { S.level++; save(); render(); toast("Level " + S.level + " unlocked"); } };
+function vTracker() {
+  const d = today(), L = lv(), miss = gate(), st = streak();
+  const item = (ok, label, sub, btn) => `<tr><td class="w-7">${chk(ok)}</td><td><b>${label}</b><div class="dim text-[13px]">${sub}</div></td><td class="text-right">${btn || ""}</td></tr>`;
+  const dots = [...Array(14)].map((_, i) => { const x = addDays(d, i - 13), sc = dayScore(x); return `<span title="${x}: ${sc}/4" style="display:inline-block;width:16px;height:16px;border-radius:4px;margin-right:3px;background:${sc === 4 ? "var(--good)" : kept(x) ? "var(--accent)" : "var(--panel2)"}"></span>`; }).join("");
+  return `<div class="card"><div class="row justify-between"><h2 class="m-0">Daily tracker · Level ${S.level} of 12</h2><span><b class="text-xl ${st ? "good" : "dim"}">${st}</b> <span class="dim">day streak</span></span></div>
+  <table class="mt-2">
+   ${item(didVoice(d), "Voice routine", L.voice.map(v => `<a href="${YT(v)}" target="_blank" class="text-accent">${v}</a>`).join(" · ") + " (opens channel search)", `<button class="btn sm" onclick="tick_('voice')">${didVoice(d) ? "Undo" : "Done"}</button>`)}
+   ${item(didDrill(d), "Drone drill: " + PATNAME[L.pat], `${L.hold} s per note. Pass mark ${L.pass}%. Ticks itself after a drill.`)}
+   ${item(didGuitar(d), "Guitar", `Log one 1-minute change count. Target ${L.chg}/min. Ticks itself.`, `<button class="btn sm" onclick="go('guitar')">Open</button>`)}
+   ${item(didSongs(d), "Songs", "One lyric recall, full run or take on any song. Ticks itself.")}
+  </table>
+  <div class="mt-2.5">${dots}</div>
+  <div class="row mt-2.5 justify-between"><span class="dim text-[13px]">${S.level >= 12 ? "Top level." : miss.length ? "Level " + (S.level + 1) + " locked: " + miss.join(", ") + "." : "Level " + (S.level + 1) + " unlocked."}</span>
+   <span class="row">${dayScore(d) < 2 ? `<button class="btn sm" onclick="tick_('min')">${S.days[d] && S.days[d].min ? "Bad day logged ✓" : "Bad day: I did 10 minutes"}</button>` : ""}${S.level < 12 && !miss.length ? '<button class="btn sm primary" onclick="levelUp()">Level up</button>' : ""}</span></div></div>`;
+}
+
+/* ---------- guitar ---------- */
+let gt = null;
+window.gStart = () => { gt = 60; const f = () => { if (gt === null) return; const e = el("gTimer"); if (e) e.textContent = gt > 0 ? gt + " s" : "Stop. Enter count."; if (gt > 0) { gt--; setTimeout(f, 1000); } }; f(); };
+window.gLog = () => { const c = +el("gCount").value; if (!c) return; S.guitar.push({ d: today(), pair: el("gPair").value, count: c, lvl: S.level }); gt = null; save(); render(); toast(c + " changes/min logged"); };
+function vGuitar() {
+  const L = lv(), rows = S.guitar.slice(-10).reverse();
+  const best = p => Math.max(0, ...S.guitar.filter(x => x.pair === p).map(x => x.count));
+  return `<div class="card"><h2>Guitar · Level ${S.level}</h2><div>${L.g}</div></div>
+  <div class="card"><h2>One-minute changes</h2><div class="dim text-[13px]">Pick a pair. Switch back and forth for 60 seconds. Count only clean changes (every string rings). Target ${L.chg} per minute.</div>
+   <table class="my-2.5">${L.pairs.map(p => `<tr><td><b>${p}</b></td><td class="${best(p) >= L.chg ? "good" : "dim"}">best ${best(p) || "–"}</td></tr>`).join("")}</table>
+   <div class="row"><select id="gPair" class="flex-[2]">${L.pairs.map(p => `<option>${p}</option>`).join("")}</select><button class="btn" onclick="gStart()">Start 60 s</button><b id="gTimer" class="min-w-[110px]"></b>
+   <input id="gCount" type="number" placeholder="count" class="w-[90px]"><button class="btn primary" onclick="gLog()">Log</button></div>
+   ${rows.length ? `<h3>Recent</h3><table>${rows.map(r => `<tr><td>${r.d}</td><td>${r.pair}</td><td>${r.count}/min</td></tr>`).join("")}</table>` : ""}</div>
+  <div class="card"><h2>Barre chord clinic</h2>
+   <div>1. Index on bony outer edge, not soft pad. Roll finger slightly toward nut.<br>2. Index just behind fret wire, not middle of fret.<br>3. Thumb behind neck, opposite middle finger. Not over top.<br>4. Pull elbow toward body; arm weight presses, not thumb squeeze.<br>5. Pick strings one by one. Fix only string that buzzes.<br>6. Squeeze 5 s, release 5 s, 10 reps. Stop when hand hurts.<br>7. Hard on fret 1? Check guitar action at a shop; high nut makes F impossible for anyone.</div></div>
+  <div class="card"><h2>Theory</h2>${LV.map((x, i) => i < S.level ? `<h3>Lesson ${i + 1} · ${x.th[0]}</h3><div>${x.th[1]}</div>` : `<h3 class="opacity-50">Lesson ${i + 1} · ${x.th[0]} · unlocks at level ${i + 1}</h3>`).join("")}</div>`;
+}
+/* ---------- requests ---------- */
+const norm = t => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+window.reqAdd = () => { const t = el("rTitle").value.trim(); if (!t) return; S.requests.push({ d: today(), title: t, event: el("rEvent").value, knew: el("rKnew").value }); save(); render(); toast("Request logged"); el("rTitle").focus(); };
+window.reqUndo = () => { const r = S.requests.pop(); if (r) { save(); render(); toast("Removed: " + r.title); } };
+window.reqToSet = t => { S.songs.push({ id: "s" + Date.now(), title: t, from: "", set: "Requests", keyShift: null, lyrics: "", chords: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); save(); render(); };
+function vRequests() {
+  const m = {}; S.requests.forEach(r => { const k = norm(r.title); m[k] = m[k] || { title: r.title, n: 0, miss: 0, ev: {} }; m[k].n++; if (r.knew === "no") m[k].miss++; m[k].ev[r.event] = 1; });
+  const top = Object.values(m).sort((a, b) => b.n - a.n), total = S.requests.length, hit = S.requests.filter(r => r.knew !== "no").length;
+  return `<div class="card"><h2>Log a request</h2><div class="dim text-[13px] mb-2">After every gig: type each song people asked for. 30 seconds per gig. Pattern shows after 3–4 gigs.</div>
+   <div class="row"><input id="rTitle" list="rList" placeholder="Song asked for" class="flex-[2]"><datalist id="rList">${S.songs.map(s => `<option value="${esc(s.title)}">`).join("")}</datalist>
+   <select id="rEvent" class="flex-1">${["Birthday", "Anniversary", "Sangeet / wedding", "Corporate", "House party", "Café / open mic", "Other"].map(e => `<option>${e}</option>`).join("")}</select>
+   <select id="rKnew" class="flex-1"><option value="full">Sang it</option><option value="hook">Hook only</option><option value="no">Could not</option></select><button class="btn primary" onclick="reqAdd()">Log</button>${S.requests.length ? '<button class="btn" onclick="reqUndo()">Undo last</button>' : ""}</div></div>
+  <div class="card"><h2>Request hit rate</h2><div class="row items-end"><span class="big">${total ? Math.round(hit / total * 100) + "%" : "–"}</span><span class="dim">of ${total} requests answered. Target 80%.</span></div>
+   <div class="dim mt-1.5">Request bank: ${bankCount()} of ${S.songs.filter(s => s.set === "Requests").length} hooks memorised.</div></div>
+  <div class="card"><h2>Most requested</h2>${top.length ? `<table><tr><th>Song</th><th>Asked</th><th>Missed</th><th>Events</th><th></th></tr>${top.map(r => { const s = S.songs.find(x => norm(x.title) === norm(r.title)); return `<tr><td><b>${esc(r.title)}</b></td><td>${r.n}</td><td class="${r.miss ? "bad" : ""}">${r.miss}</td><td class="dim">${Object.keys(r.ev).join(", ")}</td><td>${s ? pill(s) : `<button class="btn sm" onclick="reqToSet('${esc(r.title).replace(/'/g, "\\'")}')">Add to bank</button>`}</td></tr>`; }).join("")}</table>` : '<div class="dim">No requests logged yet.</div>'}</div>`;
+}
+/* ---------- gig mode ---------- */
+let gigSong = null;
+function vGig() {
+  return `<div class="card noprint"><h2>Gig mode</h2><input id="gigQ" placeholder="Type 2–3 letters of song name" oninput="gigFind()" autocomplete="off"><div id="gigHits" class="mt-2"></div></div><div id="gigSheet"></div>`;
+}
+window.gigFind = () => {
+  const q = norm(el("gigQ").value), hits = q.length < 2 ? [] : S.songs.filter(s => norm(s.title).includes(q)).slice(0, 8);
+  el("gigHits").innerHTML = hits.map(s => `<button class="btn sm mr-1.5 mb-1.5" onclick="gigOpen('${s.id}')">${esc(s.title)}</button>`).join("") || (q.length >= 2 ? '<span class="dim">Not in your list. Say "next time" and log it in Requests.</span>' : "");
+  if (gigSong) gigOpen(gigSong);
+};
+window.gigOpen = id => {
+  gigSong = id; const s = S.songs.find(x => x.id === id); if (!s) return;
+  const c = s.chords.trim() ? capoPlan(s.chords, s.keyShift || 0) : null;
+  el("gigSheet").innerHTML = `<div class="card"><div class="row justify-between"><h2 class="text-2xl m-0">${esc(s.title)}</h2>${pill(s)}</div>
+   ${c ? `<div class="accent text-accent text-lg my-2">${c.capo ? "Capo " + c.capo : "No capo"} · ${esc(c.shapes)}</div>` : '<div class="dim my-2">No chords saved.</div>'}
+   ${s.notes ? `<div class="dim">${esc(s.notes)}</div>` : ""}
+   <div class="drill stage mt-2">${s.lyrics.trim() ? esc(s.lyrics) : "No lyrics saved for this song."}</div></div>`;
+};
+function vMenu() {
+  const ok = S.songs.filter(s => status(s) >= 2);
+  return `<div class="row noprint mb-3"><button class="btn primary" onclick="window.print()">Print menu</button><span class="dim text-[13px]">Lists memorised and stage-ready songs only. Put on tables or send to host before event.</span></div>
+  <div class="card"><h2 class="text-[22px]">Song requests</h2><div class="dim">Pick a song. Tell me the name.</div>
+  ${["Warm", "Retro", "Party", "Requests"].map(set => { const l = ok.filter(s => s.set === set); return l.length ? `<h3>${set === "Requests" ? "More favourites" : set === "Warm" ? "Romantic" : set === "Retro" ? "Old is gold" : "Dance"}</h3><div class="columns-2">${l.map(s => `<div>${esc(s.title)}</div>`).join("")}</div>` : ""; }).join("") || '<div class="dim mt-2.5">No memorised songs yet.</div>'}</div>`;
+}
+/* ---------- tools ---------- */
+const TOOLS = [
+ ["Now: practice", [
+  ["Moises", "https://moises.ai", "Freemium", "Removes vocals from any song, changes key and speed. Make a karaoke track in your key for every setlist song."],
+  ["Riyaz", "https://riyazapp.com", "Freemium", "Indian vocal practice app with pitch feedback on sargam and songs. Phone companion to this tool."],
+  ["Ultimate Guitar", "https://www.ultimate-guitar.com", "Freemium", "Chords for most Bollywood songs. Copy chords into song page here; tool moves them to your key."],
+  ["Chordify", "https://chordify.net", "Freemium", "Detects chords from a YouTube song when no chord sheet exists. Check by ear; detection makes mistakes."],
+  ["JustinGuitar", "https://www.justinguitar.com", "Free", "Structured guitar course. Use its barre chord and strumming lessons with Guitar levels 3–6."],
+  ["Jacobs Vocal Academy", "https://www.youtube.com/results?search_query=Jacobs+Vocal+Academy", "Free", "Daily warm-up and exercise videos. Linked from Daily tracker by level."]]],
+ ["From first gigs: get booked", [
+  ["Google Business Profile", "https://business.google.com", "Free", "Shows you on Google Search and Maps for \"live singer in Gurgaon\". Add photos, videos, reviews after each gig. Most skipped tool."],
+  ["StarClinch artist profile", "https://starclinch.com", "Check terms", "Indian booking marketplace. Register as artist to receive enquiries. Read commission terms before accepting."],
+  ["WedMeGood vendor listing", "https://www.wedmegood.com", "Check terms", "Wedding vendor directory. Useful from wedding season, after you have 3 videos and reviews."],
+  ["District", "https://www.district.in", "Free to browse", "Lists NCR live music nights and open mics. Use weekly to find stages and venue names to contact."],
+  ["WhatsApp Business", "https://business.whatsapp.com", "Free", "Catalogue with showreel, rate card and quick replies. Hosts in India book on WhatsApp."],
+  ["Canva", "https://www.canva.com", "Freemium", "Gig posters, rate card, request menu design, one-page artist profile."]]],
+ ["From first gigs: content", [
+  ["Edits", "https://www.instagram.com", "Free", "Instagram's video editor, already on your Mac. Cut one 30-second clip per gig."],
+  ["Instagram professional account", "https://www.instagram.com", "Free", "Insights on saves, shares, reach by city. Check NCR share of audience monthly."],
+  ["YouTube Studio", "https://studio.youtube.com", "Free", "Full gig songs and Shorts. Search traffic lasts longer than Reels."],
+  ["Linktree", "https://linktr.ee", "Freemium", "One link in bio: booking WhatsApp, showreel, latest song."]]],
+ ["From first release: music business", [
+  ["Spotify for Artists", "https://artists.spotify.com", "Free", "Pitch each single to editors before release. Listener cities and sources."],
+  ["IPRS", "https://www.iprs.org", "Membership fee", "Collects songwriter royalties in India, including from live venues. Register original songs."],
+  ["SubmitHub", "https://www.submithub.com", "Pay per pitch", "Pitch songs to playlist curators and blogs. Set a small fixed budget per single."],
+  ["Chartmetric", "https://chartmetric.com", "Freemium", "Tracks playlists, charts and audience across platforms. Useful only after 3+ releases."],
+  ["Bandsintown for Artists", "https://artists.bandsintown.com", "Free", "Lists your public gigs; followers get alerts. Add once you play ticketed or café shows."]]]
+];
+window.tool_ = n => { S.tools[n] = !S.tools[n]; save(); render(); };
+function vTools() {
+  return `<div class="card"><h2>Tool kit</h2><div class="dim">Set up tools only when their phase starts. More tools now = less practice. Costs change: check price before paying.</div></div>` +
+  TOOLS.map(g => `<div class="card"><h2>${g[0]}</h2><table>${g[1].map(t => `<tr><td class="w-7 cursor-pointer" onclick="tool_('${t[0]}')">${chk(S.tools[t[0]])}</td><td><a href="${t[1]}" target="_blank"><b>${t[0]}</b></a> <span class="pill">${t[2]}</span><div class="dim text-[13px]">${t[3]}</div></td><td class="text-right"><button class="btn sm" onclick="tool_('${t[0]}')">${S.tools[t[0]] ? "Set up ✓" : "Mark set up"}</button></td></tr>`).join("")}</table></div>`).join("");
+}
+/* ---------- gig log ---------- */
+window.gigAdd = () => { const w = el("ggWhere").value.trim(); if (!w) return; S.gigs.push({ d: el("ggDate").value || today(), where: w, type: el("ggType").value, paid: +el("ggPaid").value || 0 }); save(); render(); toast("Stage " + S.gigs.length + " of 40 logged"); };
+window.gigDel = i => { const g = S.gigs.splice(i, 1)[0]; save(); render(); toast("Removed: " + g.where); };
+function vGigs() {
+  const n = S.gigs.length, earn = S.gigs.reduce((a, g) => a + g.paid, 0);
+  return `<div class="card"><h2>Stage count</h2><div class="row items-end"><span class="big">${n}</span><span class="dim">of 40 stages in 2027 · ₹${earn.toLocaleString("en-IN")} earned</span></div>
+   <div class="bar my-2.5"><i style="width:${Math.min(100, n / 40 * 100)}%"></i></div>
+   <div class="row"><input id="ggDate" type="date" class="flex-1"><input id="ggWhere" placeholder="Venue or host" class="flex-[2]"><select id="ggType" class="flex-1">${["Open mic", "Café set", "Birthday", "Anniversary", "Sangeet / wedding", "Corporate", "House party", "Other"].map(e => `<option>${e}</option>`).join("")}</select><input id="ggPaid" type="number" placeholder="₹ paid" class="w-[100px]"><button class="btn primary" onclick="gigAdd()">Log gig</button></div>
+   ${n ? `<table class="mt-2.5">${S.gigs.slice().reverse().slice(0, 8).map((g, i) => `<tr><td>#${n - i}</td><td>${g.d}</td><td>${esc(g.where)}</td><td>${g.type}</td><td>${g.paid ? "₹" + g.paid.toLocaleString("en-IN") : "unpaid"}</td><td class="text-right"><button class="btn sm" title="Remove" onclick="gigDel(${n - 1 - i})">×</button></td></tr>`).join("")}</table>` : ""}</div>`;
+}
+/* chord transposer */
+const SH = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], FL = { Db: 1, Eb: 3, Gb: 6, Ab: 8, Bb: 10 };
+const CH = /\b([A-G])([#b♯♭]?)(?=(?:maj|min|dim|sus|add|aug|m|M|[0-9])*(?:\/|\s|$|[),|\-]))/g;
+function trans(text, n) { return text.replace(CH, (m, r, a) => { a = a === "♯" ? "#" : a === "♭" ? "b" : a; const i = a === "b" ? FL[r + a] : SH.indexOf(r + a); return i === undefined || i < 0 ? m : SH[(((i + n) % 12) + 12) % 12]; }); }
+window.__trans = trans;
+function capoPlan(text, shift) {
+  const EASY = ["C", "D", "E", "G", "A", "Am", "Dm", "Em"]; let bestC = 0, bestH = 99;
+  for (let c = 0; c <= 7; c++) { const t = trans(text, shift - c), ch = t.match(/\b[A-G]#?m?(?!aj)/g) || []; const h = ch.filter(x => !EASY.includes(x)).length; if (h < bestH) { bestH = h; bestC = c; } }
+  return { capo: bestC, shapes: trans(text, shift - bestC), real: trans(text, shift), hard: bestH };
+}
+window.__capo = capoPlan;
+
+/* ---------- views ---------- */
+const el = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function render() {
+  el("nav").innerHTML = [["today", "Today"], ["setlist", "Setlist"], ["guitar", "Guitar"], ["requests", "Requests"], ["gig", "Gig mode"], ["tools", "Tools"], ["progress", "Progress"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
+  el("chips").innerHTML = `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
+  const sel = el("takeSong"), cur = sel.value;
+  sel.innerHTML = '<option value="">Free practice (not saved)</option>' + S.songs.map(s => `<option value="${s.id}">${esc(s.title)}</option>`).join("");
+  sel.value = openSong || cur || "";
+  el("main").innerHTML = view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() : view === "menu" ? vMenu() : view === "tools" ? vTools() : vToday();
+  if (view === "gig") gigFind();
+  drillPaint();
+}
+window.go = v => { view = v; openSong = null; render(); };
+window.open_ = id => { view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); };
+
+function vToday() {
+  const n = readyCount(), v = verdict(n), songs = nextSongs(2);
+  const songRows = songs.map(s => `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b> <span class="dim">${esc(s.from)}</span></td><td>${s.set}</td><td>${pill(s)}</td></tr>`).join("");
+  let body;
+  if (!sess) body = `<div class="row"><button class="btn primary" onclick="sessStart(50)">Start 50-minute session</button><button class="btn" onclick="sessStart(120)">Start 2-hour Saturday session</button></div>`;
+  else body = PLANS[sess.mins].map((p, i) => `<div class="step ${i === sess.i ? "active" : i < sess.i ? "done" : ""}"><div class="n">${i + 1}</div><div class="flex-1"><b>${p[1]}</b> <span class="dim">${p[0]} min</span><div class="dim">${p[2]}</div>
+      ${i === sess.i ? `<div class="row mt-2"><span class="big text-[28px]" id="sessTimer">${fmt(sess.left)}</span><button class="btn sm" onclick="sess.on=!sess.on;render()">${sess.on ? "Pause" : "Resume"}</button><button class="btn sm primary" onclick="sessNext()">${i === PLANS[sess.mins].length - 1 ? "Finish" : "Next"}</button></div>` : ""}</div></div>`).join("");
+  return vNext() + vTracker() + `<div class="card"><h2>Today · ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</h2>
+    <div class="${v[0]} mb-2.5">${n} of ${GOAL} songs stage-ready. ${v[1]}</div>${body}</div>
+  <div class="card"><h2>Songs for today</h2><table>${songRows || '<tr><td class="good">All songs stage-ready. Do a full run-through.</td></tr>'}</table></div>
+  <div class="card"><h2>Drone drill · ${PATNAME[lv().pat]}</h2><div class="dim text-[13px] mb-2.5">Hold each note ${lv().hold} seconds on "aa". Score = share of time within ±15 cents. Pass mark ${lv().pass}%.</div>
+    <div class="notes" id="drillNotes"></div><div class="row mt-2.5"><button class="btn primary" onclick="drillStart()">Start drill</button><span id="drillMsg" class="dim"></span></div></div>`;
+}
+let setQ = "", setF = -1;
+const setMatch = s => (setF < 0 || status(s) === setF) && (!setQ || norm(s.title + s.from).includes(norm(setQ)));
+window.setRefresh = () => { render(); const i = el("setQ"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
+function vSetlist() {
+  const sets = ["Warm", "Retro", "Party", "Requests"];
+  return `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[130px]" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+  <div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button><span class="dim text-[13px]">Requests set = hook and first verse only. Memorised is enough there.</span></div>` + sets.map(set => `<div class="card"><h2>${set === "Requests" ? "Request bank (hook only)" : set + " set"} <span class="dim font-normal text-[13px]">${S.songs.filter(s => s.set === set && status(s) >= (set === "Requests" ? 2 : 3)).length} of ${S.songs.filter(s => s.set === set).length} ready</span></h2><table><tr><th>Song</th><th>Key</th><th>Clean runs</th><th>Last tuning</th><th>Status</th></tr>${S.songs.filter(s => s.set === set && setMatch(s)).map(s => {
+    const t = s.takes[s.takes.length - 1];
+    return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b><br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
+  }).join("")}</table></div>`).join("") +
+  `<div class="card"><h2>Add a song</h2><div class="row"><input id="nTitle" placeholder="Song title" class="flex-[2]"><input id="nFrom" placeholder="Film or artist" class="flex-[2]"><select id="nSet" class="flex-1">${sets.map(s => `<option>${s}</option>`).join("")}</select><button class="btn" onclick="addSong()">Add</button></div></div>`;
+}
+window.addSong = () => {
+  const t = el("nTitle").value.trim(); if (!t) return;
+  S.songs.push({ id: "s" + Date.now(), title: t, from: el("nFrom").value.trim(), set: el("nSet").value, keyShift: null, lyrics: "", chords: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null });
+  save(); render(); toast("Added: " + t);
+};
+function vSong() {
+  const s = S.songs.find(x => x.id === openSong); if (!s) return "";
+  const t = s.takes[s.takes.length - 1];
+  const lv = ["Full text", "First letters", "First word", "Blind"];
+  const drillBox = !s.lyrics.trim() ? '<div class="dim">Paste lyrics below first.</div>' :
+    `<div class="row mb-2">${lv.map((l, i) => `<button class="btn sm ${ld.level === i ? "primary" : ""}" onclick="ld.level=${i};ld.reveal=false;render()">${l}</button>`).join("")}</div>
+     <div class="drill">${esc(ld.reveal ? s.lyrics : mask(s.lyrics, ld.level))}</div>
+     <div class="row mt-2"><button class="btn sm" onclick="ld.reveal=!ld.reveal;render()">${ld.reveal ? "Hide" : "Check answer"}</button><span class="dim">Sing it aloud, then rate:</span>
+     <button class="btn sm" onclick="rate_('forgot')">Forgot lines</button><button class="btn sm" onclick="rate_('shaky')">Shaky</button><button class="btn sm primary" onclick="rate_('clean')">Clean</button></div>
+     <div class="dim text-xs mt-1.5">${s.due ? "Next lyric review: " + s.due + ". " : ""}Memorised = two clean Blind recalls in a row.</div>`;
+  return `<div class="card"><div class="row justify-between"><div><button class="btn sm" onclick="go('setlist')">← Setlist</button></div>${pill(s)}</div>
+    <h2 class="text-[22px] mt-2.5">${esc(s.title)}</h2><div class="dim">${esc(s.from)} · ${s.set} set</div>
+    <h3>Stage-ready needs</h3>
+    <div>${chk(status(s) >= 2)} Lyrics memorised &nbsp; ${chk(s.keyShift !== null)} Key chosen &nbsp; ${chk(status(s) === 3)} 3 clean full runs in a row</div>
+    <div class="mt-2.5 text-accent font-semibold">Next step: ${nextStep(s)}</div></div>
+  <div class="card"><h2>Lyric drill</h2>${drillBox}</div>
+  <div class="card"><h2>Full runs</h2><div class="dim text-[13px]">Standing, start to end, no reading, no restart. Clean = no lost lyric, no stopped line.</div>
+    <div class="row mt-2"><button class="btn primary" onclick="run_(true)">Log clean run</button><button class="btn" onclick="run_(false)">Log run with mistakes</button>
+    <span class="dim">${s.runs.length} runs, ${s.runs.filter(r => r.clean).length} clean</span></div></div>
+  <div class="card"><h2>Key</h2><div class="row"><span>Semitones from original:</span><select class="w-[110px]" onchange="key_(this.value)"><option value="">not set</option>${[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(k => `<option value="${k}" ${s.keyShift === k ? "selected" : ""}>${k > 0 ? "+" + k : k}</option>`).join("")}</select></div>
+    <div class="dim text-[13px] mt-1.5">Find it: sing hook with original track in headphones, use Record a take on right, follow advice.</div>
+    ${t ? `<h3>Last take · ${t.d}</h3>` + takeReport(t) : ""}</div>
+  <div class="card"><h2>Lyrics</h2><textarea id="fLyrics" placeholder="Paste lyrics here. Stays on this laptop only." onchange="fld('lyrics',this.value)">${esc(s.lyrics)}</textarea>
+    <h3>Chords</h3><textarea id="fChords" class="min-h-[70px]" placeholder="Paste chords in ORIGINAL key, chords only (example: G D Em C). Tool moves them to your key and picks capo." onchange="fld('chords',this.value)">${esc(s.chords)}</textarea>
+    ${s.chords.trim() ? (() => { const c = capoPlan(s.chords, s.keyShift || 0); return `<h3>In your key (${s.keyShift ? (s.keyShift > 0 ? "+" : "") + s.keyShift + " semitones" : "original key"})</h3><div class="drill">${esc(c.real)}</div><h3>Easiest way: ${c.capo ? "capo fret " + c.capo : "no capo"}, play these shapes${c.hard ? " (" + c.hard + " barre or hard chords left)" : ""}</h3><div class="drill">${esc(c.shapes)}</div>`; })() : ""}
+    <h3>Notes</h3><textarea class="min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></div>`;
+}
+const chk = ok => ok ? '<span class="good">✓</span>' : '<span class="dim">○</span>';
+const cur = () => S.songs.find(x => x.id === openSong);
+window.rate_ = r => rate(cur(), r);
+window.run_ = c => { cur().runs.push({ d: today(), clean: c }); save(); render(); toast(c ? "Clean run logged: " + cleanStreak(cur()) + " in a row" : "Run logged. Clean streak reset"); };
+const cleanStreak = s => { let n = 0; for (let i = s.runs.length - 1; i >= 0 && s.runs[i].clean; i--) n++; return n; };
+function nextStep(s) {
+  if (!s.lyrics.trim()) return "Paste lyrics below.";
+  if (s.keyShift === null) return "Find key: sing hook with original track in headphones, press Start take.";
+  if (status(s) < 2) return "Lyric drill until two clean Blind recalls in a row.";
+  if (status(s) === 2) return s.set === "Requests" ? "Hook memorised. Enough for request bank." : `Full runs: ${Math.min(3, cleanStreak(s))} of 3 clean in a row.`;
+  return "Stage-ready. Review once every 2 weeks.";
+}
+window.key_ = v => { cur().keyShift = v === "" ? null : +v; save(); render(); };
+window.fld = (k, v) => { cur()[k] = v; save(); if (k !== "notes") render(); };
+
+function vProgress() {
+  const n = readyCount(), v = verdict(n), counts = [0, 1, 2, 3].map(i => S.songs.filter(s => status(s) === i).length);
+  const wk = addDays(today(), -6), mins = S.sessions.filter(x => x.d >= wk).reduce((a, x) => a + x.minutes, 0);
+  const dr = S.drills.slice(-14), takes = S.songs.flatMap(s => s.takes.map(t => ({ ...t, title: s.title }))).filter(t => t.inTune !== null).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 8);
+  const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
+  return vGoal() + vGigs() + `<div class="card"><h2>Gig readiness</h2><div class="row items-end"><span class="big">${Math.round(n * SONG_MIN)}</span><span class="dim">of 90 minutes stage-ready</span></div>
+    <div class="bar my-2.5"><i style="width:${Math.min(100, n / GOAL * 100)}%"></i></div><div class="${v[0]}">${v[1]}</div>
+    <div class="row mt-2.5">${STATUS.map((s, i) => `<span class="pill s${i}">${s}: ${counts[i]}</span>`).join("")}</div></div>
+  <div class="card"><h2>This week</h2><table>
+    <tr><td>Practice minutes (last 7 days)</td><td><b class="${mins >= 300 ? "good" : mins >= 150 ? "warn" : "bad"}">${mins}</b> / 420 target</td></tr>
+    <tr><td>Sessions logged, all time</td><td>${S.sessions.length}</td></tr>
+    <tr><td>Song tuning, last ${takes.length} takes</td><td>${avgT === null ? "–" : `<b class="${avgT >= 70 ? "good" : avgT >= 55 ? "warn" : "bad"}">${avgT}%</b> / 70% target`}</td></tr></table></div>
+  <div class="card"><h2>Drone drill trend</h2>${dr.length ? `<div class="row items-end h-[120px] gap-1.5">${dr.map(d => `<div title="${d.d}" class="dim flex-1 max-w-[36px] text-center text-[11px]">${d.score}<div style="height:${Math.max(4, d.score)}px;background:${d.score >= 70 ? "var(--good)" : d.score >= 50 ? "var(--warn)" : "var(--bad)"};border-radius:4px"></div></div>`).join("")}</div>` : '<div class="dim">No drills yet.</div>'}</div>
+  <div class="card"><h2>Recent takes</h2>${takes.length ? `<table><tr><th>Date</th><th>Song</th><th>Tuning</th><th>Break zone</th></tr>${takes.map(t => `<tr><td>${t.d}</td><td>${esc(t.title)}</td><td>${t.inTune}%</td><td>${t.breakPct}%</td></tr>`).join("")}</table>` : '<div class="dim">No takes yet.</div>'}</div>`;
+}
+const ENTER = { rTitle: "reqAdd", nTitle: "addSong", nFrom: "addSong", ggWhere: "gigAdd", ggPaid: "gigAdd", gCount: "gLog" };
+document.addEventListener("keydown", e => { if (e.key === "Enter" && ENTER[e.target.id]) window[ENTER[e.target.id]](); });
+el("micBtn").onclick = () => micToggle().then(() => { el("micBtn").classList.toggle("primary", !micOn); if (view === "today") render(); }); el("droneBtn").onclick = droneToggle; el("takeBtn").onclick = takeToggle;
+el("themeBtn").onclick = () => setTheme(true); setTheme(false); load();
+</script>
+</body>
+</html>
