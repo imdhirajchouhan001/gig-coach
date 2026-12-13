@@ -1200,6 +1200,7 @@ function vRiyaz() {
 const el = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function render() {
+  if (typeof typeFlush === "function") typeFlush();
   el("nav").innerHTML = [["today", "Today"], ["riyaz", "Riyaz"], ["setlist", "Songs"], ["progress", "Progress"], ["more", "More"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
   el("chips").innerHTML = (bt ? `<span class="chip !bg-accent !text-onaccent" onclick="bt_()" title="Stop timer">■ ${BLOCKS.find(b => b[0] === bt.key)[1]} <b class="btClock !text-onaccent">0:00</b></span>` : "") + `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
   el("main").innerHTML = scoreCard() + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "lesson" ? vLesson() : view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
@@ -1274,7 +1275,7 @@ function vSong() {
   const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div>
     <div class="mt-3"><div class="dim text-[13px] mb-1">Sing songs with guitar · today</div>${clockBox("songs")}</div></div>`;
-  const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="fld('sheet',el('sheetTa').value);toast('Saved in this browser')">Save lyrics and chords</button><span class="dim text-[13px]">Stays saved after you close the page.</span></div>`;
+  const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" oninput="typeSave('sheet',this.value)" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="typeFlush();fld('sheet',el('sheetTa').value);toast('Saved')">Save lyrics and chords</button><span id="typeState" class="dim text-[13px]">Saves by itself while you type.</span></div>`;
   if (!s.sheet.trim()) return head + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
     <div class="row mb-3"><a class="btn primary" target="_blank" href="https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(s.title)}">Find chords</a><span class="dim text-[13px]">Tool cannot copy lyrics itself: lyrics are copyrighted and chord sites block robots.</span></div>${sheetBox}</div>`;
@@ -1307,7 +1308,7 @@ function vSong() {
       <button class="btn sm" onclick="takeToggle()">${capture ? "Stop and check" : "Test if this height suits my voice"}</button></div>
     ${t ? `<div class="mt-2">` + takeReport(t) + `</div>` : ""}
     <h3>Edit words and chords</h3>${sheetBox}
-    <h3>Notes</h3><textarea class="!min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></details>`;
+    <h3>Notes</h3><textarea class="!min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" oninput="typeSave('notes',this.value)" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></details>`;
 }
 const chk = ok => ok ? '<span class="good">✓</span>' : '<span class="dim">○</span>';
 const cur = () => S.songs.find(x => x.id === openSong);
@@ -1322,6 +1323,11 @@ function nextStep(s) {
   return "Stage-ready. Review once every 2 weeks.";
 }
 window.key_ = v => { cur().keyShift = v === "" ? null : +v; save(); render(); };
+/* lyrics, chords and notes save by themselves while typing (no redraw, so the cursor stays put) */
+let typeP = null, typeT = 0;
+window.typeSave = (k, v) => { const sg = cur(); if (!sg) return; typeP = { sg, k, v }; clearTimeout(typeT); typeT = setTimeout(typeFlush, 700); const e = el("typeState"); if (e) e.textContent = "Saving…"; };
+window.typeFlush = () => { clearTimeout(typeT); if (!typeP) return; const { sg, k, v } = typeP; typeP = null; if (sg[k] !== v) { sg[k] = v; sg.mod = Date.now(); save(); } const e = el("typeState"); if (e) e.textContent = "✓ Saved"; };
+addEventListener("pagehide", () => typeFlush()); document.addEventListener("visibilitychange", () => { if (document.hidden) typeFlush(); });
 window.fld = (k, v) => { cur()[k] = v; cur().mod = Date.now(); save(); if (k !== "notes") render(); };
 const _render0 = () => { if (cc) ccPaint(); };
 
