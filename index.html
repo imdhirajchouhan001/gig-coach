@@ -201,7 +201,7 @@ async function load() {
   if (!S || !S.songs) S = fresh();
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
-  volPaint(); render(); syncNow();
+  volPaint(); render(); syncNow(); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   try { const r = await fetch("refs.json"); if (r.ok) { BUILT = await r.json(); if (view === "lesson") lsPaint(); } } catch (e) {}
 }
 let saveT = null, hasServer = false;
@@ -1133,7 +1133,7 @@ function vToday() {
     songs: () => `${nosheet ? `<span class="warn">No song has a sheet yet. Open one and paste it.</span>` : ""}${songs.map(q => `<button class="btn" onclick="open_('${q.id}')">${esc(q.title)}${q.sheet.trim() ? "" : ' <span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button>`,
     review: () => tbtn("review", "takes"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
   };
-  return `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${weekBars()}</div>
+  return (SY.gist ? "" : `<div class="card !border-warn"><div class="row justify-between"><div><b>Your progress is only on this device.</b><div class="dim text-[13px]">Turn on sync once, and Mac Mini, laptop and phone always show the same data. No more backup files.</div></div><button class="btn primary" onclick="go('more')">Turn on sync</button></div></div>`) + `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${weekBars()}</div>
   <div class="card !py-1"><div class="row justify-end dim text-xs pt-2"><span>bar = time done of time you must do · accuracy = how right you were</span></div>${BLOCKS.map((b, i) => { const sec = blockSec(d, b[0]), done = sec >= b[2] * 60, on = next && next[0] === b[0], open = openStep ? openStep === b[0] : on, run = bt && bt.key === b[0];
     return `<div class="border-b border-line last:border-0 py-3"><div class="row cursor-pointer" onclick="step_('${b[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${done ? "bg-good text-stage" : on ? "bg-accent text-onaccent" : "bg-panel2"}">${done ? "✓" : i + 1}</span>
        <div class="flex-1 min-w-0"><b>${b[1]}</b>${stepMeter(d, b[0])}${open ? `<div class="dim text-[13px] mt-1.5">${b[3]}</div>` : ""}</div></div>
