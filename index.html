@@ -889,7 +889,7 @@ function vOffice() {
 }
 /* ---------- backup: move data between laptop and phone ---------- */
 window.bkSave = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" })); a.download = "gig-coach-backup-" + today() + ".json"; a.click(); toast("Backup file downloaded"); };
-window.bkLoad = f => { if (!f) return; const r = new FileReader(); r.onload = () => { try { const d = JSON.parse(r.result); if (!d || !Array.isArray(d.songs)) throw 0; if (!confirm("Replace all data in this browser with backup from file " + f.name + "? This cannot be undone.")) return; localStorage.setItem("gigcoach", JSON.stringify(d)); location.reload(); } catch (e) { toast("Not a Gig Coach backup file"); } }; r.readAsText(f); };
+window.bkLoad = f => { if (!f) return; const r = new FileReader(); r.onload = () => { try { const d = JSON.parse(r.result); if (!d || !Array.isArray(d.songs)) throw 0; S = mergeState(S, d); save(); render(); toast("Backup added. Practice from both devices is now here."); } catch (e) { toast("Not a Gig Coach backup file"); } }; r.readAsText(f); };
 
 /* ---------- saved recordings (stay in this browser) ---------- */
 const idb = () => new Promise((res, rej) => { const r = indexedDB.open("gigcoach", 1); r.onupgradeneeded = () => r.result.createObjectStore("rec"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
