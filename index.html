@@ -103,7 +103,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
 </header>
 <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-ink text-stage font-semibold px-4 py-2 rounded-lg shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-20"></div>
 <div class="wrap">
-  <main id="main"></main>
+  <div class="min-w-0"><div id="svDock" class="hidden"><div class="card"><div class="aspect-video max-h-[300px] mx-auto bg-panel2 rounded-lg overflow-hidden"><div id="svBox"></div></div></div></div><main id="main"></main></div>
   <aside>
     <div class="card">
       <div class="row justify-between">
@@ -231,10 +231,11 @@ function mergeState(a, b) {
     ["recalls", "runs", "takes", "chordChecks"].forEach(k => { if (p[k] || q[k]) r[k] = uniq(p[k], q[k]); });
     if (p.plays || q.plays) r.plays = uniqBy(p.plays, q.plays, z => z.k || JSON.stringify(z)); return r; });
   out.ref = {}; new Set([...Object.keys(a.ref || {}), ...Object.keys(b.ref || {})]).forEach(id => { const x = (a.ref || {})[id], y = (b.ref || {})[id]; out.ref[id] = !x ? y : !y ? x : { n: x.n.map((v, k) => v !== null && v !== undefined ? v : (y.n[k] !== undefined ? y.n[k] : null)) }; });
+  out.sref = {}; new Set([...Object.keys(a.sref || {}), ...Object.keys(b.sref || {})]).forEach(id => { const x = (a.sref || {})[id], y = (b.sref || {})[id]; if (!x || !y) { out.sref[id] = x || y; return; } const f = (u, v) => (u || []).map((q, k) => q !== null && q !== undefined ? q : ((v || [])[k] !== undefined ? v[k] : null)); out.sref[id] = { dur: x.dur || y.dur, n: f(x.n, y.n), c: f(x.c, y.c) }; });
   out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
 }
 const syShow = t => { const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
-const busyNow = () => rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
+const busyNow = () => rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (sv && (sv.t0 || sv.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
 const myDoc = () => FB.db.collection("users").doc(ME.uid);
 function takeRemote(remote) {
   if (!remote || !S) return; const before = JSON.stringify(S), merged = mergeState(S, remote), out = JSON.stringify(merged);
@@ -896,7 +897,7 @@ async function strumBackfill() {
     const b = await recGet(p.k).catch(() => null); if (!b) continue;
     const r = await strumAnalyse(b); p.strum = r ? r.steady : null; if (r) { p.bpm = r.bpm; p.bpmFrom = r.from; p.bpmTo = r.to; } n++;
   }
-  if (n) { save(); if (!pa && !ls && !rz && !vc) render(); }
+  if (n) { save(); if (!pa && !ls && !rz && !vc && !sv) render(); }
 }
 function strumWords(r) {
   if (!r) return "Strumming: not enough strums heard to check.";
@@ -1206,9 +1207,10 @@ function render() {
   el("main").innerHTML = scoreCard() + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "lesson" ? vLesson() : view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
   if (view === "gig") gigFind();
   if (view === "lesson") lsMount();
+  svAfterRender();
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
-const leave = () => { resCard = null; if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
+const leave = () => { resCard = null; svClose(); if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
 window.go = v => { leave(); view = v; openSong = null; render(); };
 window.open_ = id => { leave(); view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); };
 
@@ -1276,14 +1278,14 @@ function vSong() {
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div>
     <div class="mt-3"><div class="dim text-[13px] mb-1">Sing songs with guitar · today</div>${clockBox("songs")}</div></div>`;
   const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" oninput="typeSave('sheet',this.value)" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="typeFlush();fld('sheet',el('sheetTa').value);toast('Saved')">Save lyrics and chords</button><span id="typeState" class="dim text-[13px]">Saves by itself while you type.</span></div>`;
-  if (!s.sheet.trim()) return head + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
+  if (!s.sheet.trim()) return head + svCard(s) + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
     <div class="row mb-3"><a class="btn primary" target="_blank" href="https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(s.title)}">Find chords</a><span class="dim text-[13px]">Tool cannot copy lyrics itself: lyrics are copyrighted and chord sites block robots.</span></div>${sheetBox}</div>`;
   const t = s.takes[s.takes.length - 1], L = lyr(s), cl = songChords(s), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null, lc = (s.chordChecks || []).slice(-1)[0], plays = s.plays || [];
   const lvn = ["All words", "First letters only", "First word only", "Nothing shown"], pct = (v, ok) => v === null || v === undefined ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
   const lp = paLast && paLast.id === s.id ? paLast : null, prev = lp ? plays[plays.length - 2] : null;
   const diff = (a, b) => a === null || !b || b === null || b === undefined ? "" : a > b ? ` <span class="good">▲ ${a - b}</span>` : a < b ? ` <span class="bad">▼ ${b - a}</span>` : " =";
-  return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
+  return head + svCard(s) + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
       <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${pa_speed}" class="w-[100px] !p-0" oninput="pa_speed=+this.value"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div>` : ""}
     <div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div></div>
@@ -1310,6 +1312,115 @@ function vSong() {
     <h3>Edit words and chords</h3>${sheetBox}
     <h3>Notes</h3><textarea class="!min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" oninput="typeSave('notes',this.value)" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></details>`;
 }
+/* ---------- sing with original song: YouTube video of the song, tool learns singer's notes and chords, then scores your voice ---------- */
+let sv = null, svOpen = false, scap = null;
+const ytId = u => { const m = String(u || "").match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/) || String(u || "").trim().match(/^([\w-]{11})$/); return m ? m[1] : null; };
+const sref = id => (S.sref || {})[id] || null;
+const srefKnown = id => { const r = sref(id); return r && r.n.length ? Math.round(r.n.filter(x => x !== null).length / r.n.length * 100) : 0; };
+const svTime = () => { try { return sv && sv.player && sv.player.getCurrentTime ? sv.player.getCurrentTime() : null; } catch (e) { return null; } };
+const svDur = () => { try { return sv && sv.player && sv.player.getDuration ? Math.round(sv.player.getDuration()) : 0; } catch (e) { return 0; } };
+window.svSetLink = () => { const id = ytId((el("svLink") || {}).value); if (!id) { toast("That is not a YouTube link"); return; } const s = cur(); s.yt = id; s.mod = Date.now(); save(); svOpen = true; render(); };
+window.svChange = () => { if (!confirm("Use a different video for this song?")) return; svClose(); const s = cur(); delete s.yt; s.mod = Date.now(); save(); render(); };
+window.svShow = () => { svOpen = !svOpen; if (!svOpen) svClose(); render(); };
+function svClose() { if (!sv) { svOpen = false; return; } if (sv.t0) svCommit(); svSaveRef(); scapStop(); try { sv.player && sv.player.destroy && sv.player.destroy(); } catch (e) {} const box = el("svDock"); if (box) { box.classList.add("hidden"); box.querySelector(".aspect-video").innerHTML = '<div id="svBox"></div>'; } sv = null; svOpen = false; }
+function svAfterRender() {
+  const dock = el("svDock"), s = view === "song" ? cur() : null;
+  if (!s || !s.yt || !svOpen) { if (sv) svClose(); if (dock) dock.classList.add("hidden"); return; }
+  dock.classList.remove("hidden");
+  if (!sv || sv.vid !== s.yt) {
+    if (sv) svClose(); svOpen = true;
+    sv = { sid: s.id, vid: s.yt, player: null, t0: null, sec: 0, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, cap: {}, ccap: {}, n: 0, nt: 0, nh: 0, learn: false, chord: "–" };
+    const make = () => { if (!sv || !el("svBox")) return; sv.player = new YT.Player("svBox", { videoId: s.yt, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1 }, events: { onStateChange: e => svState(e.data), onReady: () => svPaint() } }); };
+    if (window.YT && YT.Player) make(); else { const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { if (prev) prev(); make(); }; if (!el("ytApi")) { const sc = document.createElement("script"); sc.id = "ytApi"; sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); } }
+  }
+  svPaint();
+}
+function svCommit() { if (!sv || !sv.t0) return; sv.sec += Math.round((Date.now() - sv.t0) / 1000); sv.t0 = null; }
+function svState(st) {
+  if (!sv) return;
+  if (sv.learn) { if (st === 1 && sv.player.getPlaybackRate && sv.player.getPlaybackRate() !== 2) sv.player.setPlaybackRate(2); if (st === 0) { svSaveRef(); save(); sv.learn = false; scapStop(); try { sv.player.setPlaybackRate(1); } catch (e) {} toast("Tool learned this song: " + srefKnown(sv.vid) + "% of it has a singer note."); } svPaint(); return; }
+  if (st === 1) { if (!sv.t0) sv.t0 = Date.now(); if (!micOn) micToggle().then(svPaint); }
+  else if (st === 2 || st === 0) svCommit();
+  if (st === 0) svFinish(); else svPaint();
+}
+window.svPlay = async () => { if (!sv || !sv.player || !sv.player.playVideo) { toast("Video is still loading."); return; } if (sv.t0) { sv.player.pauseVideo(); return; } if (sv.learn) { toast("Tool is still learning. Wait until video ends."); return; } if (!micOn) await micToggle(); sv.player.playVideo(); };
+window.svSeek = t => { if (sv && sv.player && sv.player.seekTo) { sv.player.seekTo(t, true); toast("Jumped to " + fmt(t)); } };
+window.svLearn = async () => {
+  if (!sv || !sv.player || !sv.player.loadVideoById) { toast("Video is still loading."); return; }
+  if (!scap) await scapStart(); if (!scap) return;
+  if (sv.t0) { sv.player.pauseVideo(); svCommit(); } sv.learn = true; sv.player.seekTo(0, true); sv.player.playVideo(); svPaint();
+};
+window.svFinish = () => {
+  if (!sv) return; svCommit(); svSaveRef(); const s = S.songs.find(x => x.id === sv.sid), sec = sv.sec, tot = sv.tot, acc = tot >= 50 ? Math.round(sv.ok / tot * 100) : null, hi = sv.hi, lo = sv.lo, dur = svDur() || sec;
+  const heard = sv.nt >= 50 ? Math.round(sv.nh / sv.nt * 100) : null, map = lsMapArr(sv.seg, dur);
+  sv.sec = 0; sv.ok = sv.tot = sv.hi = sv.lo = sv.nt = sv.nh = 0; sv.seg = {};
+  if (sec < 30 || !s) { save(); svPaint(); toast("Under 30 seconds: not counted."); return; }
+  s.plays = s.plays || []; s.plays.push({ k: "v" + Date.now(), d: today(), sec, chord: null, key: acc, heard, v: 1, map }); save();
+  showScore("Sang with original · " + esc(s.title), acc, acc === null ? (srefKnown(s.yt) < 30 ? "Time is saved. No score yet: tool does not know this song's notes. Press \"Teach tool this song\" once." : "Time is saved. No score: microphone did not hear enough singing.") : "Checked against the singer's notes in the video. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") + (acc >= 70 ? "Goal reached." : "Repeat the red parts of the map."));
+};
+async function scapStart() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { toast("Not possible on this device. Do it once in Chrome on your computer."); return; }
+  try {
+    ac = ac || new AudioContext(); await ac.resume();
+    const st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, preferCurrentTab: true });
+    if (!st.getAudioTracks().length) { st.getTracks().forEach(t => t.stop()); toast('No sound shared. Choose "This tab" and switch on "Also share tab audio".'); return; }
+    const src = ac.createMediaStreamSource(new MediaStream(st.getAudioTracks())), hp = ac.createBiquadFilter(), lp = ac.createBiquadFilter(), an = ac.createAnalyser(), an2 = ac.createAnalyser();
+    hp.type = "highpass"; hp.frequency.value = 130; lp.type = "lowpass"; lp.frequency.value = 1100; an.fftSize = 2048; an2.fftSize = 16384;
+    src.connect(hp); hp.connect(lp); lp.connect(an); src.connect(an2);
+    scap = { st, an, an2, buf: new Float32Array(2048), buf2: new Float32Array(16384), k: 0, t: setInterval(scapTick, 40) }; st.getAudioTracks()[0].onended = scapStop;
+  } catch (e) { toast("Sharing was cancelled."); }
+}
+function scapStop() { if (!scap) return; clearInterval(scap.t); scap.st.getTracks().forEach(t => t.stop()); scap = null; if (sv) sv.learn = false; svPaint(); }
+function scapTick() {
+  if (!scap || !sv || !(sv.t0 || sv.learn)) return; const t = svTime(); if (t === null) return;
+  scap.an.getFloatTimeDomainData(scap.buf); const hz = detectPitch(scap.buf, ac.sampleRate), i = Math.floor(t / STEP);
+  sv.cap[i] = sv.cap[i] || []; if (hz && hz > 80 && hz < 1100) sv.cap[i].push(hzToMidi(hz));
+  if (++scap.k % 12 === 0) { scap.an2.getFloatTimeDomainData(scap.buf2); const c = detectChord(scap.buf2, ac.sampleRate); if (c) { const j = Math.floor(t / 2); (sv.ccap[j] = sv.ccap[j] || []).push(c.name); } }
+}
+function svSaveRef() {
+  if (!sv || (!Object.keys(sv.cap).length && !Object.keys(sv.ccap).length)) return; const dur = svDur(); if (!dur) return;
+  S.sref = S.sref || {}; const r = S.sref[sv.vid] = S.sref[sv.vid] || { dur, n: Array(Math.ceil(dur / STEP)).fill(null), c: Array(Math.ceil(dur / 2)).fill(null) };
+  Object.keys(sv.cap).forEach(k => { const a = sv.cap[k]; if (+k < r.n.length && a.length >= 3) r.n[+k] = Math.round(med(a) * 10) / 10; });
+  Object.keys(sv.ccap).forEach(k => { const a = sv.ccap[k], cnt = {}; a.forEach(x => cnt[x] = (cnt[x] || 0) + 1); const best = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0]; if (+k < r.c.length && cnt[best] >= 2) r.c[+k] = best; });
+  sv.cap = {}; sv.ccap = {}; save();
+}
+function svRefAt(t) { if (t === null || !sv) return []; const i = Math.floor(t / STEP), r = sref(sv.vid), out = []; for (let k = i - 1; k <= i + 1; k++) { const live = sv.cap[k]; if (live && live.length >= 3) out.push(med(live)); else if (r && r.n[k]) out.push(r.n[k]); } return out; }
+const svChords = id => { const r = sref(id); if (!r || !r.c) return []; const cnt = {}; r.c.forEach(x => { if (x) cnt[x] = (cnt[x] || 0) + 1; }); const tot = r.c.filter(Boolean).length; return Object.keys(cnt).filter(k => cnt[k] >= Math.max(2, tot * 0.04)).sort((a, b) => cnt[b] - cnt[a]).slice(0, 8); };
+listeners.add(m => {
+  if (!sv || !sv.t0) return; sv.nt++; if (m !== null) sv.nh++;
+  const s = S.songs.find(x => x.id === sv.sid), sh = (s && s.keyShift) || 0, vt = svTime(), h = el("svHear"); let txt = m === null ? "I cannot hear you. Sing with the singer." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
+  const r = sref(sv.vid), j = vt === null ? -1 : Math.floor(vt / 2); sv.chord = r && r.c && r.c[j] ? tr1(r.c[j], sh, true) : "–";
+  if (m !== null && vt !== null) { const c = svRefAt(vt).map(x => x + sh);
+    if (c.length) { const q = sv.seg[Math.floor(vt / SEG)] = sv.seg[Math.floor(vt / SEG)] || [0, 0], best = c.slice().sort((x, y) => Math.abs(pcDiff(m, x)) - Math.abs(pcDiff(m, y)))[0], d = pcDiff(m, best), nm = NOTE[((Math.round(best) % 12) + 12) % 12]; sv.tot++; q[1]++;
+      if (Math.abs(d) <= 0.35) { sv.ok++; q[0]++; txt = "✓ Right. Singer note " + nm + ", you " + midiName(Math.round(m)); cls = "good font-semibold"; }
+      else { if (d > 0) sv.hi++; else sv.lo++; txt = (d > 0 ? "✗ Too high. " : "✗ Too low. ") + "Singer note " + nm + ", you " + midiName(Math.round(m)); cls = "bad font-semibold"; } }
+    else txt = "Singer is not singing here (or tool did not learn this part)."; }
+  if (h) { h.textContent = txt; h.className = "text-lg " + cls; }
+  if (++sv.n % 25 === 0) svPaint(true);
+});
+function svPaint(light) {
+  if (!sv) return; const b = el("svBtn"), a = el("svAcc"), cn = el("svChord"), mp = el("svMap"), lb = el("svLearnState");
+  if (b) b.textContent = sv.t0 ? "⏸ Pause" : "▶ Mic on, play and sing";
+  if (a && sv.tot >= 25) { const v = Math.round(sv.ok / sv.tot * 100); a.textContent = v + "%"; a.className = "text-2xl font-bold " + accCls(v); }
+  if (cn) cn.textContent = sv.chord || "–";
+  if (mp) mp.innerHTML = mapHTML(lsMapArr(sv.seg, svDur() || 240), true, "svSeek");
+  if (light) return;
+  if (lb) { const k = srefKnown(sv.vid); lb.innerHTML = sv.learn ? '<b class="text-accent">Learning this song at double speed. Keep this tab open, no singing needed.</b>' : k >= 30 ? `<span class="good font-semibold">✓ Tool knows the singer's notes for ${k}% of this video.</span> <a class="underline cursor-pointer dim text-xs" onclick="svLearn()">Learn again</a>` : '<b>Teach tool this song · once</b><span class="dim text-xs block">Press button, choose "This tab", switch on "Also share tab audio". Video plays at double speed and tool learns singer\'s notes and chords. Then every time you sing, it checks you against the singer.</span><button class="btn primary mt-2" onclick="svLearn()">Teach tool this song</button>'; }
+}
+function svCard(s) {
+  const plays = (s.plays || []).filter(p => p.v), last = plays[plays.length - 1];
+  if (!s.yt) return `<div class="card"><h2>Sing with original song · voice practice</h2><div class="dim text-[13px] mb-2">Paste this song's YouTube link once. Tool learns the singer's notes and chords from it. Then you sing along and it tells you how right your voice is.</div><div class="row"><input id="svLink" class="flex-1 min-w-[220px]" placeholder="https://www.youtube.com/watch?v=..."><button class="btn primary" onclick="svSetLink()">Save link</button></div></div>`;
+  if (!svOpen) return `<div class="card"><div class="row justify-between"><span><b>Sing with original song</b><span class="dim text-[13px] block">${srefKnown(s.yt) >= 30 ? "Tool knows this song's notes." : "Tool has not learned this song yet."}${last ? ` Last time: ${last.key === null ? "no score" : last.key + "%"} (${last.d}).` : ""}</span></span><button class="btn primary" onclick="svShow()">Open video</button></div></div>`;
+  const ch = svChords(s.yt).map(x => tr1(x, s.keyShift || 0, true));
+  return `<div class="card !border-accent"><div class="row justify-between"><b>Sing with original song</b><span class="row"><a class="dim text-xs underline cursor-pointer" onclick="svChange()">Change video</a><button class="btn sm" onclick="svShow()">Close video</button></span></div>
+    <div id="svLearnState" class="mt-2"></div>
+    <div class="row mt-3 items-end"><button class="btn primary !text-base !px-5 !py-2.5" id="svBtn" onclick="svPlay()">▶ Mic on, play and sing</button><button class="btn" onclick="svFinish()">Finish and save score</button>
+      <div class="ml-auto row"><div class="text-right"><div class="dim text-xs">CHORD NOW</div><div id="svChord" class="text-2xl font-bold">–</div></div><div class="text-right"><div class="dim text-xs">YOUR VOICE ACCURACY</div><div id="svAcc" class="text-2xl font-bold dim">–</div></div></div></div>
+    <div id="svHear" class="text-lg dim mt-2">Use headphones, so the microphone hears only you.</div>
+    <div class="mt-3"><div class="row justify-between"><b>Accuracy map</b><span class="dim text-xs">green = right · yellow = mixed · red = wrong · grey = singer silent or not heard</span></div><div id="svMap" class="mt-1"></div></div>
+    ${ch.length ? `<div class="mt-3 text-[13px]"><b>Chords tool heard in video</b> <span class="dim">(rough, most used first${s.keyShift ? ", moved to your key" : ""}):</span> ${ch.map(x => `<span class="pill">${esc(x)}</span>`).join(" ")}</div>` : ""}
+    ${s.keyShift ? `<div class="dim text-xs mt-1">You sing this song ${s.keyShift > 0 ? "+" + s.keyShift : s.keyShift} steps from original. Tool moves singer's notes by the same, so you can sing in your key.</div>` : ""}</div>`;
+}
 const chk = ok => ok ? '<span class="good">✓</span>' : '<span class="dim">○</span>';
 const cur = () => S.songs.find(x => x.id === openSong);
 window.rate_ = r => rate(cur(), r);
@@ -1329,7 +1440,7 @@ window.typeSave = (k, v) => { const sg = cur(); if (!sg) return; typeP = { sg, k
 window.typeFlush = () => { clearTimeout(typeT); if (!typeP) return; const { sg, k, v } = typeP; typeP = null; if (sg[k] !== v) { sg[k] = v; sg.mod = Date.now(); save(); } const e = el("typeState"); if (e) e.textContent = "✓ Saved"; };
 addEventListener("pagehide", () => typeFlush());
 /* two Gig Coach tabs open: each takes in what the other saved, so neither overwrites the other */
-addEventListener("storage", e => { if (e.key !== "gigcoach" || !e.newValue) return; try { const o = JSON.parse(e.newValue); if (!o || !Array.isArray(o.songs)) return; typeFlush(); S = mergeState(S, o); if (!pa && !ls && !rz && !vc && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) render(); } catch (x) {} }); document.addEventListener("visibilitychange", () => { if (document.hidden) typeFlush(); });
+addEventListener("storage", e => { if (e.key !== "gigcoach" || !e.newValue) return; try { const o = JSON.parse(e.newValue); if (!o || !Array.isArray(o.songs)) return; typeFlush(); S = mergeState(S, o); if (!pa && !ls && !rz && !vc && !sv && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) render(); } catch (x) {} }); document.addEventListener("visibilitychange", () => { if (document.hidden) typeFlush(); });
 window.fld = (k, v) => { cur()[k] = v; cur().mod = Date.now(); save(); if (k !== "notes") render(); };
 const _render0 = () => { if (cc) ccPaint(); };
 
@@ -1424,12 +1535,12 @@ function lsMount() {
 }
 const SEG = 10, segPct = q => q && q[1] >= 10 ? Math.round(q[0] / q[1] * 100) : null;
 const lsMapArr = (seg, dur) => [...Array(Math.ceil(dur / SEG))].map((_, k) => segPct(seg[k]));
-function mapHTML(arr, jump) {
-  const cell = (v, k) => `<i class="flex-1 h-full ${v === null ? "bg-panel2" : v >= 70 ? "bg-good" : v >= 40 ? "bg-warn" : "bg-bad"} ${jump ? "cursor-pointer" : ""}" title="${fmt(k * SEG)}${v === null ? " no singing heard" : " " + v + "%"}" ${jump ? `onclick="lsSeek(${k * SEG})"` : ""}></i>`;
+function mapHTML(arr, jump, fn = "lsSeek") {
+  const cell = (v, k) => `<i class="flex-1 h-full ${v === null ? "bg-panel2" : v >= 70 ? "bg-good" : v >= 40 ? "bg-warn" : "bg-bad"} ${jump ? "cursor-pointer" : ""}" title="${fmt(k * SEG)}${v === null ? " no singing heard" : " " + v + "%"}" ${jump ? `onclick="${fn}(${k * SEG})"` : ""}></i>`;
   const weak = []; arr.forEach((v, k) => { if (v !== null && v < 50) { const w = weak[weak.length - 1]; if (w && w[1] === k) w[1] = k + 1; else weak.push([k, k + 1]); } });
   const top = weak.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0])).slice(0, 3).sort((a, b) => a[0] - b[0]);
   return `<div class="flex gap-px h-5 rounded overflow-hidden">${arr.map(cell).join("")}</div><div class="row justify-between dim text-xs mt-0.5"><span>0:00</span><span>${fmt(arr.length * SEG / 2)}</span><span>${fmt(arr.length * SEG)}</span></div>
-    ${top.length ? `<div class="text-[13px] mt-1"><b>Repeat these parts:</b> ${top.map(w => jump ? `<a class="underline cursor-pointer" onclick="lsSeek(${w[0] * SEG})">${fmt(w[0] * SEG)}–${fmt(w[1] * SEG)}</a>` : fmt(w[0] * SEG) + "–" + fmt(w[1] * SEG)).join(", ")}</div>` : ""}`;
+    ${top.length ? `<div class="text-[13px] mt-1"><b>Repeat these parts:</b> ${top.map(w => jump ? `<a class="underline cursor-pointer" onclick="${fn}(${w[0] * SEG})">${fmt(w[0] * SEG)}–${fmt(w[1] * SEG)}</a>` : fmt(w[0] * SEG) + "–" + fmt(w[1] * SEG)).join(", ")}</div>` : ""}`;
 }
 window.lsSeek = t => { if (lsPlayer && lsPlayer.seekTo) { lsPlayer.seekTo(t, true); toast("Jumped to " + fmt(t)); } };
 function lsMapPaint() { const e = el("lsMap"); if (e && ls) e.innerHTML = mapHTML(lsMapArr(ls.seg, LESSONS[ls.i][2]), true); }
