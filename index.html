@@ -1357,12 +1357,16 @@ function svAfterRender() {
 function svCommit() { if (!sv || !sv.t0) return; sv.sec += Math.round((Date.now() - sv.t0) / 1000); sv.t0 = null; }
 function svState(st) {
   if (!sv) return;
+  if (st === 2 && !sv.userPause && (sv.t0 || sv.learn)) { const dev = Date.now() - svDevAt < 3000, hid = document.visibilityState !== "visible"; sv.stopNote = "Video paused by itself at " + fmt(Math.round(svTime() || 0)) + (dev ? ": headphones or sound device changed." : hid ? ": this tab was in the background." : ": paused inside the video or by YouTube.") + " Press ▶ to continue."; S.svStops = [...(S.svStops || []).slice(-9), { at: Date.now(), vid: sv.vid, t: Math.round(svTime() || 0), dev, hid, learn: !!sv.learn, mic: micOn }];
+    if (sv.learn && (sv.retry = (sv.retry || 0) + 1) <= 5) { setTimeout(() => { try { sv && sv.learn && sv.player.playVideo(); } catch (e) {} }, 400); } }
+  if (st === 1) { sv.userPause = false; sv.stopNote = ""; }
   if (sv.learn) { if (st === 1 && sv.player.getPlaybackRate && sv.player.getPlaybackRate() !== 2) sv.player.setPlaybackRate(2); if (st === 0) { svSaveRef(); save(); sv.learn = false; scapStop(); try { sv.player.setPlaybackRate(1); } catch (e) {} toast("Tool learned this song: " + srefKnown(sv.vid) + "% of it has a singer note."); } svPaint(); return; }
   if (st === 1) { if (!sv.t0) sv.t0 = Date.now(); if (!micOn) micToggle().then(svPaint); }
   else if (st === 2 || st === 0) svCommit();
   if (st === 0) svFinish(); else svPaint();
 }
-window.svPlay = async () => { if (!sv || !sv.player || !sv.player.playVideo) { toast("Video is still loading."); return; } if (sv.t0) { sv.player.pauseVideo(); return; } if (sv.learn) { toast("Tool is still learning. Wait until video ends."); return; } if (!micOn) await micToggle(); sv.player.playVideo(); };
+window.svPlay = async () => { if (!sv || !sv.player || !sv.player.playVideo) { toast("Video is still loading."); return; } if (sv.t0) { sv.userPause = true; sv.player.pauseVideo(); return; } if (sv.learn) { toast("Tool is still learning. Wait until video ends."); return; } if (!micOn) await micToggle(); sv.player.playVideo(); };
+let svDevAt = 0; try { navigator.mediaDevices.addEventListener("devicechange", () => { svDevAt = Date.now(); }); } catch (e) {}
 window.svSeek = t => { if (sv && sv.player && sv.player.seekTo) { sv.player.seekTo(t, true); toast("Jumped to " + fmt(t)); } };
 window.svLearn = async () => {
   if (!sv || !sv.player || !sv.player.loadVideoById) { toast("Video is still loading."); return; }
@@ -1423,6 +1427,7 @@ listeners.add(m => {
 function svPaint(light) {
   if (!sv) return; const b = el("svBtn"), a = el("svAcc"), cn = el("svChord"), mp = el("svMap"), lb = el("svLearnState");
   if (b) b.textContent = sv.t0 ? "⏸ Pause" : "▶ Mic on, play and sing";
+  { const h = el("svHear"); if (h && sv.stopNote && !sv.t0) { h.textContent = sv.stopNote; h.className = "text-lg warn font-semibold"; } }
   if (a && sv.tot >= 25) { const v = Math.round(sv.ok / sv.tot * 100); a.textContent = v + "%"; a.className = "text-2xl font-bold " + accCls(v); }
   if (cn) cn.textContent = sv.chord || "–";
   if (mp) mp.innerHTML = mapHTML(lsMapArr(sv.seg, svDur() || 240), true, "svSeek");
