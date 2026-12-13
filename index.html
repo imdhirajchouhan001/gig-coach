@@ -1327,7 +1327,9 @@ window.key_ = v => { cur().keyShift = v === "" ? null : +v; save(); render(); };
 let typeP = null, typeT = 0;
 window.typeSave = (k, v) => { const sg = cur(); if (!sg) return; typeP = { sg, k, v }; clearTimeout(typeT); typeT = setTimeout(typeFlush, 700); const e = el("typeState"); if (e) e.textContent = "Saving…"; };
 window.typeFlush = () => { clearTimeout(typeT); if (!typeP) return; const { sg, k, v } = typeP; typeP = null; if (sg[k] !== v) { sg[k] = v; sg.mod = Date.now(); save(); } const e = el("typeState"); if (e) e.textContent = "✓ Saved"; };
-addEventListener("pagehide", () => typeFlush()); document.addEventListener("visibilitychange", () => { if (document.hidden) typeFlush(); });
+addEventListener("pagehide", () => typeFlush());
+/* two Gig Coach tabs open: each takes in what the other saved, so neither overwrites the other */
+addEventListener("storage", e => { if (e.key !== "gigcoach" || !e.newValue) return; try { const o = JSON.parse(e.newValue); if (!o || !Array.isArray(o.songs)) return; typeFlush(); S = mergeState(S, o); if (!pa && !ls && !rz && !vc && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) render(); } catch (x) {} }); document.addEventListener("visibilitychange", () => { if (document.hidden) typeFlush(); });
 window.fld = (k, v) => { cur()[k] = v; cur().mod = Date.now(); save(); if (k !== "notes") render(); };
 const _render0 = () => { if (cc) ccPaint(); };
 
