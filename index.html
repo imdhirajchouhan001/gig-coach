@@ -231,6 +231,7 @@ function mergeState(a, b) {
     ["recalls", "runs", "takes", "chordChecks"].forEach(k => { if (p[k] || q[k]) r[k] = uniq(p[k], q[k]); });
     if (p.plays || q.plays) r.plays = uniqBy(p.plays, q.plays, z => z.k || JSON.stringify(z)); return r; });
   out.ref = {}; new Set([...Object.keys(a.ref || {}), ...Object.keys(b.ref || {})]).forEach(id => { const x = (a.ref || {})[id], y = (b.ref || {})[id]; out.ref[id] = !x ? y : !y ? x : { n: x.n.map((v, k) => v !== null && v !== undefined ? v : (y.n[k] !== undefined ? y.n[k] : null)) }; });
+  { const gone = new Set([...(a.reelsGone || []), ...(b.reelsGone || [])]); out.reelsGone = [...gone]; out.reels = uniqBy(a.reels || [], b.reels || [], x => x.id).filter(x => !gone.has(x.id)).map(x => { const p = (a.reels || []).find(q => q.id === x.id), q = (b.reels || []).find(r => r.id === x.id); if (!p || !q) return JSON.parse(JSON.stringify(p || q)); const r = JSON.parse(JSON.stringify((p.mod || 0) >= (q.mod || 0) ? p : q)); r.plays = uniqBy(p.plays || [], q.plays || [], z => z.k); return r; }); }
   out.sref = {}; new Set([...Object.keys(a.sref || {}), ...Object.keys(b.sref || {})]).forEach(id => { const x = (a.sref || {})[id], y = (b.sref || {})[id]; if (!x || !y) { out.sref[id] = x || y; return; } const f = (u, v) => (u || []).map((q, k) => q !== null && q !== undefined ? q : ((v || [])[k] !== undefined ? v[k] : null)); out.sref[id] = { dur: x.dur || y.dur, n: f(x.n, y.n), c: f(x.c, y.c) }; });
   out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
 }
@@ -642,12 +643,13 @@ const BLOCKS = [
   ["check", "Voice test", 2, "Sing for 1 minute. Get today's voice score."],
   ["voice", "Voice lesson: 3 videos", 40, "Three Jacobs Vocal Academy videos play here. Sing along; tool scores you."],
   ["riyaz", "Sa Re Ga with tabla", 30, "Harmonium plays a note, you sing same note. This fixes wrong notes."],
-  ["songs", "Sing songs with guitar", 168, "Open a song. Words and chords move up by themselves. Press record, play and sing. Listen to your recording right after. Tomorrow, play yesterday's recording first, then beat it."]
+  ["songs", "Live practice: sing songs with guitar", 120, "Open a song. Words and chords move up by themselves. Press record, play and sing. Listen to your recording right after. Tomorrow, play yesterday's recording first, then beat it."],
+  ["reels", "Reels practice: sing raw with original song", 48, "Voice only, no guitar. Open a song in Reels practice (top of Songs page), press play and sing with the singer. Tool scores your voice against the singer."]
 ];
 const DAYMIN = BLOCKS.reduce((a, b) => a + b[2], 0), DAYH = fmtDay();
 function fmtDay() { const m = BLOCKS.reduce((a, b) => a + b[2], 0); return m % 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m / 60 + " hours"; }
 const blockSec = (d, k) => { const x = S.days[d] || {}, t = x.t || {}; return (t[k] || 0) + (bt && bt.key === k && d === today() ? Math.round((Date.now() - bt.t0) / 1000) : 0)
-  + (k === "check" ? (S.checks || []).filter(c => c.d === d).length * 120 : k === "voice" ? (x.voiceMin || 0) * 60 + (ls && ls.t0 && d === today() ? Math.round((Date.now() - ls.t0) / 1000) : 0) : k === "riyaz" ? (x.rzSec || 0) + (rz && d === today() ? Math.round((Date.now() - rz.t0) / 1000) : 0) : k === "songs" ? S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) + (pa && pa.t0 && d === today() ? Math.round((Date.now() - pa.t0) / 1000) : 0) : 0); };
+  + (k === "check" ? (S.checks || []).filter(c => c.d === d).length * 120 : k === "voice" ? (x.voiceMin || 0) * 60 + (ls && ls.t0 && d === today() ? Math.round((Date.now() - ls.t0) / 1000) : 0) : k === "riyaz" ? (x.rzSec || 0) + (rz && d === today() ? Math.round((Date.now() - rz.t0) / 1000) : 0) : k === "reels" ? (sv && sv.t0 && d === today() ? Math.round((Date.now() - sv.t0) / 1000) : 0) : k === "songs" ? S.songs.reduce((a, s) => a + (s.plays || []).filter(p => p.d === d).reduce((b, p) => b + p.sec, 0), 0) + (pa && pa.t0 && d === today() ? Math.round((Date.now() - pa.t0) / 1000) : 0) : 0); };
 const blockDone = (d, k) => blockSec(d, k) >= BLOCKS.find(b => b[0] === k)[2] * 60;
 const dayScore = d => BLOCKS.filter(b => blockDone(d, b[0])).length;
 const dayMin = d => Math.round(BLOCKS.reduce((a, b) => a + blockSec(d, b[0]), 0) / 60);
@@ -1020,7 +1022,7 @@ function dayStats(d) {
   return { m: dayMin(d), rs: av(r.map(q => q.score)), n: pl.length, ch: av(pl.map(q => q.chord)), ky: av(pl.map(q => q.key)) };
 }
 function dayPts(d) { const q = dayStats(d), c = lastCheck(d), part = (v, t) => v === null || v === undefined ? 0 : Math.min(1, v / t); return Math.round(40 * Math.min(1, q.m / DAYMIN) + 30 * part(c ? c.inTune : null, 70) + 10 * part(q.rs, 70) + 10 * part(q.ch, 70) + 10 * part(q.ky, 80)); }
-const dayAcc = d => { const v = ["check", "voice", "riyaz", "songs"].map(k => stepAcc(d, k)).filter(x => x !== null && x !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+const dayAcc = d => { const v = ["check", "voice", "riyaz", "songs", "reels"].map(k => stepAcc(d, k)).filter(x => x !== null && x !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
 const accCls = a => a === null ? "dim" : a >= 70 ? "good" : a >= 50 ? "warn" : "bad";
 function weekBars() {
   const d = today(), days = [...Array(7)].map((_, i) => addDays(d, i - 6));
@@ -1035,23 +1037,25 @@ function accBreak(d) {
   const av = a => { const v = a.filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null; };
   const c = lastCheck(d), q = dayStats(d), les = av((S.lessons || []).filter(x => x.d === d).map(x => x.acc));
   const songs = S.songs.map(s => ({ s, p: (s.plays || []).filter(p => p.d === d) })).filter(x => x.p.length);
-  const all = songs.flatMap(x => x.p), voice = av([c ? c.inTune : null, les, q.rs, q.ky]), gtr = q.ch, strum = av(all.map(p => p.strum));
+  const reels = (S.reels || []).map(r => ({ r, p: (r.plays || []).filter(p => p.d === d) })).filter(x => x.p.length), rl = av(reels.flatMap(x => x.p.map(p => p.acc)));
+  const all = songs.flatMap(x => x.p), voice = av([c ? c.inTune : null, les, q.rs, q.ky, rl]), gtr = q.ch, strum = av(all.map(p => p.strum));
   const h = (S.days[d] || {}).hear, miss = h && h.t >= 100 ? 100 - Math.round(h.h / h.t * 100) : null;
   if (voice === null && gtr === null && miss === null) return "";
   const pc = (v, goal = 70) => v === null || v === undefined ? '<span class="dim">–</span>' : `<b class="${v >= goal ? "good" : v >= 50 ? "warn" : "bad"}">${v}%</b>`;
   const line = (k, v, t, goal) => `<div class="flex justify-between gap-3 py-1 border-b border-line"><span>${k}<span class="dim text-xs block">${t}</span></span><span class="text-lg">${pc(v, goal)}</span></div>`;
-  const parts = [["Voice test", c ? c.inTune : null], ["Voice lesson", les], ["Sa Re Ga", q.rs], ["Songs", q.ky]].filter(x => x[1] !== null).map(x => x[0] + " " + x[1] + "%").join(" · ");
+  const parts = [["Voice test", c ? c.inTune : null], ["Voice lesson", les], ["Sa Re Ga", q.rs], ["Live practice", q.ky], ["Reels practice", rl]].filter(x => x[1] !== null).map(x => x[0] + " " + x[1] + "%").join(" · ");
   return `<div class="mt-4"><div class="dim text-xs mb-1">ACCURACY BREAKDOWN TODAY</div>
     ${line("Voice right", voice, parts || "no singing scored yet")}
     ${miss === null ? "" : `<div class="flex justify-between gap-3 py-1 border-b border-line"><span>Voice not heard<span class="dim text-xs block">share of practice time with no voice heard: quiet parts, breaths, or mic missed you. Not counted in accuracy.</span></span><span class="text-lg"><b class="${miss <= 30 ? "good" : miss <= 50 ? "warn" : "bad"}">${miss}%</b></span></div>`}
     ${line("Guitar chords right", gtr, "chords heard that belong to the song")}
     ${line("Strumming on the beat", strum, "strums within 0.04 s of the beat", 80)}
-    ${songs.length ? `<div class="dim text-xs mt-3 mb-1">SONGS SUNG TODAY</div><div class="overflow-x-auto"><table class="w-full text-[13px]"><tr class="dim text-left"><th class="font-normal py-1">Song</th><th class="font-normal">Time</th><th class="font-normal">Voice</th><th class="font-normal">Not heard</th><th class="font-normal">Chords</th><th class="font-normal">Strum</th></tr>${songs.map(({ s, p }) => { const hd = av(p.map(x => x.heard)); return `<tr class="border-t border-line"><td class="py-1 pr-2">${esc(s.title)}${p.length > 1 ? ` <span class="dim">×${p.length}</span>` : ""}</td><td>${fmt(p.reduce((a, x) => a + (x.sec || 0), 0))}</td><td>${pc(av(p.map(x => x.key)))}</td><td>${hd === null ? '<span class="dim">–</span>' : 100 - hd + "%"}</td><td>${pc(av(p.map(x => x.chord)))}</td><td>${pc(av(p.map(x => x.strum)), 80)}</td></tr>`; }).join("")}</table></div>` : ""}</div>`;
+    ${reels.length ? `<div class="dim text-xs mt-3 mb-1">REELS PRACTICE TODAY</div>${reels.map(({ r, p }) => { const a = av(p.map(x => x.acc)), hd = av(p.map(x => x.heard)); return `<div class="flex justify-between text-[13px] py-1 border-t border-line"><span>${esc(r.title)}${p.length > 1 ? ` <span class="dim">×${p.length}</span>` : ""} <span class="dim">${fmt(p.reduce((t, x) => t + x.sec, 0))}</span></span><span>voice ${pc(a)}${hd === null ? "" : ` <span class="dim">· not heard ${100 - hd}%</span>`}</span></div>`; }).join("")}` : ""}
+    ${songs.length ? `<div class="dim text-xs mt-3 mb-1">LIVE PRACTICE: SONGS SUNG TODAY</div><div class="overflow-x-auto"><table class="w-full text-[13px]"><tr class="dim text-left"><th class="font-normal py-1">Song</th><th class="font-normal">Time</th><th class="font-normal">Voice</th><th class="font-normal">Not heard</th><th class="font-normal">Chords</th><th class="font-normal">Strum</th></tr>${songs.map(({ s, p }) => { const hd = av(p.map(x => x.heard)); return `<tr class="border-t border-line"><td class="py-1 pr-2">${esc(s.title)}${p.length > 1 ? ` <span class="dim">×${p.length}</span>` : ""}</td><td>${fmt(p.reduce((a, x) => a + (x.sec || 0), 0))}</td><td>${pc(av(p.map(x => x.key)))}</td><td>${hd === null ? '<span class="dim">–</span>' : 100 - hd + "%"}</td><td>${pc(av(p.map(x => x.chord)))}</td><td>${pc(av(p.map(x => x.strum)), 80)}</td></tr>`; }).join("")}</table></div>` : ""}</div>`;
 }
 const whyLine = () => `<div class="text-accent font-semibold">${esc(S.why || "Warm low voice. Old songs made new.")} <span class="dim font-normal">· Stage ${S.gigs.length + 1} of 40</span></div>`;
 let resCard = null;
 function showScore(title, score, note) { resCard = { title, score, note }; render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
-const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); if (k === "voice") { const a = (S.lessons || []).filter(x => x.d === d && x.acc !== null).map(x => x.acc); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
+const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); if (k === "reels") { const a = (S.reels || []).flatMap(r => (r.plays || []).filter(p => p.d === d && p.acc !== null && p.acc !== undefined).map(p => p.acc)); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } if (k === "voice") { const a = (S.lessons || []).filter(x => x.d === d && x.acc !== null).map(x => x.acc); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
 function stepMeter(d, k) {
   const b = BLOCKS.find(q => q[0] === k), sec = blockSec(d, k), pct = Math.min(100, sec / (b[2] * 60) * 100), acc = stepAcc(d, k), run = (bt && bt.key === k) || (k === "riyaz" && rz);
   return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5"><div class="basis-full sm:basis-0 sm:flex-1 h-2.5 rounded-full bg-panel2 overflow-hidden"><div class="h-full rounded-full ${pct >= 100 ? "bg-good" : "bg-accent"}" style="width:${pct}%"></div></div>
@@ -1163,9 +1167,9 @@ function rzStop() {
 const fmtC = x => x >= 3600 ? Math.floor(x / 3600) + ":" + String(Math.floor(x % 3600 / 60)).padStart(2, "0") + ":" + String(Math.floor(x % 60)).padStart(2, "0") : fmt(x);
 function stepClock(k) {
   const b = BLOCKS.find(q => q[0] === k), need = b[2] * 60, done = blockSec(today(), k), left = Math.max(0, need - done), pct = Math.min(100, done / need * 100), acc = stepAcc(today(), k);
-  const run = (bt && bt.key === k) || (k === "voice" && ls && ls.t0) || (k === "riyaz" && rz) || (k === "songs" && pa) || (k === "check" && vc);
+  const run = (bt && bt.key === k) || (k === "voice" && ls && ls.t0) || (k === "riyaz" && rz) || (k === "songs" && pa) || (k === "reels" && sv && sv.t0) || (k === "check" && vc);
   const box = (l, v, c) => `<div><div class="dim text-xs">${l}</div><div class="text-2xl font-bold ${c}">${v}</div></div>`;
-  const hint = run ? "Clock is running." : k === "riyaz" ? "Clock starts by itself when you press Start riyaz." : k === "songs" ? "Clock runs by itself while you record a song." : k === "check" ? "Each voice test counts as 2 minutes." : k === "voice" ? "Clock runs by itself while lesson video plays." : "Press Start clock when you begin.";
+  const hint = run ? "Clock is running." : k === "riyaz" ? "Clock starts by itself when you press Start riyaz." : k === "songs" ? "Clock runs by itself while you record a song." : k === "reels" ? "Clock runs by itself while the song video plays." : k === "check" ? "Each voice test counts as 2 minutes." : k === "voice" ? "Clock runs by itself while lesson video plays." : "Press Start clock when you begin.";
   return `<div class="grid ${acc === undefined ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"} gap-3">${box("MUST DO", fmtC(need), "")}${box("DONE", fmtC(done), run ? "text-accent" : "")}${box("LEFT", left ? fmtC(left) : "Done ✓", left ? "" : "good")}${acc === undefined ? "" : box("ACCURACY TODAY", acc === null ? "–" : acc + "%", accCls(acc))}</div>
     <div class="h-3 rounded-full bg-panel2 overflow-hidden mt-2"><div class="h-full rounded-full ${left ? "bg-accent" : "bg-good"}" style="width:${pct}%"></div></div>
     <div class="dim text-[13px] mt-1">${hint}</div>`;
@@ -1216,7 +1220,7 @@ function render() {
   if (typeof typeFlush === "function") typeFlush();
   el("nav").innerHTML = [["today", "Today"], ["riyaz", "Riyaz"], ["setlist", "Songs"], ["progress", "Progress"], ["more", "More"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
   el("chips").innerHTML = (bt ? `<span class="chip !bg-accent !text-onaccent" onclick="bt_()" title="Stop timer">■ ${BLOCKS.find(b => b[0] === bt.key)[1]} <b class="btClock !text-onaccent">0:00</b></span>` : "") + `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
-  el("main").innerHTML = scoreCard() + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "lesson" ? vLesson() : view === "song" ? vSong() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
+  el("main").innerHTML = scoreCard() + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "lesson" ? vLesson() : view === "song" ? vSong() : view === "reel" ? vReel() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
   if (view === "gig") gigFind();
   if (view === "lesson") lsMount();
   svAfterRender();
@@ -1237,6 +1241,7 @@ function vToday() {
     riyaz: () => `<button class="btn primary" onclick="go('riyaz')">Open Riyaz</button><span class="dim text-[13px]">Clock runs by itself while you practise there.</span>`,
     guitar: () => tbtn("guitar", "guitar"),
     songs: () => `${nosheet ? `<span class="warn">No song has a sheet yet. Open one and paste it.</span>` : ""}${songs.map(q => `<button class="btn" onclick="open_('${q.id}')">${esc(q.title)}${q.sheet.trim() ? "" : ' <span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button>`,
+    reels: () => `${(S.reels || []).slice(-4).map(r => `<button class="btn" onclick="reelOpen('${r.id}')">${esc(r.title)}</button>`).join("")}<button class="btn ${(S.reels || []).length ? "sm" : "primary"}" onclick="go('setlist')">${(S.reels || []).length ? "All reels songs" : "Add a song with YouTube link"}</button>`,
     review: () => tbtn("review", "takes"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
   };
   return `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${accBreak(d)}${weekBars()}</div>
@@ -1271,7 +1276,7 @@ const setMatch = s => (setF < 0 || status(s) === setF) && (!setQ || norm(s.title
 window.setRefresh = () => { render(); const i = el("setQ"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
 function vSetlist() {
   const sets = ["Warm", "Retro", "Party", "Punjabi", "Trending", "Requests"];
-  return `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[130px]" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+  return reelsCard() + `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[130px]" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
   <div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button><span class="dim text-[13px]">Requests set = hook and first verse only.</span><a class="btn" href="https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg" target="_blank">Spotify Top 50 India</a><span class="dim text-[13px]">Check monthly; add 2 new hits to Trending.</span></div>` + sets.map(set => `<div class="card"><h2>${set === "Requests" ? "Request bank (hook only)" : set + " set"} <span class="dim font-normal text-[13px]">${S.songs.filter(s => s.set === set && status(s) >= (set === "Requests" ? 2 : 3)).length} of ${S.songs.filter(s => s.set === set).length} ready</span></h2><table><tr><th>Song</th><th>Key</th><th>Clean runs</th><th>Last tuning</th><th>Status</th></tr>${S.songs.filter(s => s.set === set && setMatch(s)).map(s => {
     const t = s.takes[s.takes.length - 1];
     return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b><br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
@@ -1288,16 +1293,16 @@ function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
   const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div>
-    <div class="mt-3"><div class="dim text-[13px] mb-1">Sing songs with guitar · today</div>${clockBox("songs")}</div></div>`;
+    <div class="mt-3"><div class="dim text-[13px] mb-1">Live practice: sing songs with guitar · today</div>${clockBox("songs")}</div></div>`;
   const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" oninput="typeSave('sheet',this.value)" onpaste="sheetPaste(this)" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="typeFlush();fld('sheet',el('sheetTa').value);toast('Saved')">Save lyrics and chords</button><span id="typeState" class="dim text-[13px]">Saves by itself while you type.</span></div>`;
-  if (!s.sheet.trim()) return head + svCard(s) + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
+  if (!s.sheet.trim()) return head + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
     <div class="row mb-3"><a class="btn primary" target="_blank" href="https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(s.title)}">Find chords</a><span class="dim text-[13px]">Tool cannot copy lyrics itself: lyrics are copyrighted and chord sites block robots.</span></div>${sheetBox}</div>`;
   const t = s.takes[s.takes.length - 1], L = lyr(s), cl = songChords(s), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null, lc = (s.chordChecks || []).slice(-1)[0], plays = s.plays || [];
   const lvn = ["All words", "First letters only", "First word only", "Nothing shown"], pct = (v, ok) => v === null || v === undefined ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
   const lp = paLast && paLast.id === s.id ? paLast : null, prev = lp ? plays[plays.length - 2] : null;
   const diff = (a, b) => a === null || !b || b === null || b === undefined ? "" : a > b ? ` <span class="good">▲ ${a - b}</span>` : a < b ? ` <span class="bad">▼ ${b - a}</span>` : " =";
-  return head + svCard(s) + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
+  return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
       <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${pa_speed}" class="w-[100px] !p-0" oninput="pa_speed=+this.value"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div>` : ""}
     <div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div></div>
@@ -1325,18 +1330,20 @@ function vSong() {
     <h3>Notes</h3><textarea class="!min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" oninput="typeSave('notes',this.value)" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></details>`;
 }
 /* ---------- sing with original song: YouTube video of the song, tool learns singer's notes and chords, then scores your voice ---------- */
-let sv = null, svOpen = false, scap = null;
+let sv = null, svOpen = false, scap = null, openReel = null;
+const reel = () => (S.reels || []).find(x => x.id === openReel);
 const ytId = u => { const m = String(u || "").match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/) || String(u || "").trim().match(/^([\w-]{11})$/); return m ? m[1] : null; };
 const sref = id => (S.sref || {})[id] || null;
 const srefKnown = id => { const r = sref(id); return r && r.n.length ? Math.round(r.n.filter(x => x !== null).length / r.n.length * 100) : 0; };
 const svTime = () => { try { return sv && sv.player && sv.player.getCurrentTime ? sv.player.getCurrentTime() : null; } catch (e) { return null; } };
 const svDur = () => { try { return sv && sv.player && sv.player.getDuration ? Math.round(sv.player.getDuration()) : 0; } catch (e) { return 0; } };
-window.svSetLink = () => { const id = ytId((el("svLink") || {}).value); if (!id) { toast("That is not a YouTube link"); return; } const s = cur(); s.yt = id; s.mod = Date.now(); save(); svOpen = true; render(); };
-window.svChange = () => { if (!confirm("Use a different video for this song?")) return; svClose(); const s = cur(); delete s.yt; s.mod = Date.now(); save(); render(); };
-window.svShow = () => { svOpen = !svOpen; if (!svOpen) svClose(); render(); };
+window.reelAdd = () => { const id = ytId((el("rlLink") || {}).value), t = ((el("rlTitle") || {}).value || "").trim(); if (!id) { toast("Paste a YouTube link first"); return; } S.reels = S.reels || []; let r = S.reels.find(x => x.yt === id); if (!r) { r = { id: "r" + Date.now(), title: t || "Song " + (S.reels.length + 1), yt: id, keyShift: 0, plays: [], mod: Date.now() }; S.reels.push(r); save(); } reelOpen(r.id); };
+window.reelOpen = id => { leave(); view = "reel"; openReel = id; svOpen = true; render(); };
+window.reelDel = () => { const r = reel(); if (!r || !confirm("Remove " + r.title + " from Reels practice?")) return; svClose(); S.reels = S.reels.filter(x => x.id !== r.id); S.reelsGone = [...(S.reelsGone || []), r.id]; save(); go("setlist"); };
+window.reelKey = v => { const r = reel(); r.keyShift = +v; r.mod = Date.now(); save(); render(); };
 function svClose() { if (!sv) { svOpen = false; return; } if (sv.t0) svCommit(); svSaveRef(); scapStop(); try { sv.player && sv.player.destroy && sv.player.destroy(); } catch (e) {} const box = el("svDock"); if (box) { box.classList.add("hidden"); box.querySelector(".aspect-video").innerHTML = '<div id="svBox"></div>'; } sv = null; svOpen = false; }
 function svAfterRender() {
-  const dock = el("svDock"), s = view === "song" ? cur() : null;
+  const dock = el("svDock"), s = view === "reel" ? reel() : null; svOpen = !!s;
   if (!s || !s.yt || !svOpen) { if (sv) svClose(); if (dock) dock.classList.add("hidden"); return; }
   dock.classList.remove("hidden");
   if (!sv || sv.vid !== s.yt) {
@@ -1363,12 +1370,12 @@ window.svLearn = async () => {
   if (sv.t0) { sv.player.pauseVideo(); svCommit(); } sv.learn = true; sv.player.seekTo(0, true); sv.player.playVideo(); svPaint();
 };
 window.svFinish = () => {
-  if (!sv) return; svCommit(); svSaveRef(); const s = S.songs.find(x => x.id === sv.sid), sec = sv.sec, tot = sv.tot, acc = tot >= 50 ? Math.round(sv.ok / tot * 100) : null, hi = sv.hi, lo = sv.lo, dur = svDur() || sec;
+  if (!sv) return; svCommit(); svSaveRef(); const s = (S.reels || []).find(x => x.id === sv.sid), sec = sv.sec, tot = sv.tot, acc = tot >= 50 ? Math.round(sv.ok / tot * 100) : null, hi = sv.hi, lo = sv.lo, dur = svDur() || sec;
   const heard = sv.nt >= 50 ? Math.round(sv.nh / sv.nt * 100) : null, map = lsMapArr(sv.seg, dur);
   sv.sec = 0; sv.ok = sv.tot = sv.hi = sv.lo = sv.nt = sv.nh = 0; sv.seg = {};
   if (sec < 30 || !s) { save(); svPaint(); toast("Under 30 seconds: not counted."); return; }
-  s.plays = s.plays || []; s.plays.push({ k: "v" + Date.now(), d: today(), sec, chord: null, key: acc, heard, v: 1, map }); save();
-  showScore("Sang with original · " + esc(s.title), acc, acc === null ? (srefKnown(s.yt) < 30 ? "Time is saved. No score yet: tool does not know this song's notes. Press \"Teach tool this song\" once." : "Time is saved. No score: microphone did not hear enough singing.") : "Checked against the singer's notes in the video. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") + (acc >= 70 ? "Goal reached." : "Repeat the red parts of the map."));
+  s.plays = s.plays || []; s.plays.push({ k: "v" + Date.now(), d: today(), sec, acc, heard, map }); s.mod = Date.now(); { const d = today(), x = S.days[d] = S.days[d] || {}; x.t = x.t || {}; x.t.reels = (x.t.reels || 0) + sec; } save();
+  showScore("Reels practice · " + esc(s.title), acc, acc === null ? (srefKnown(s.yt) < 30 ? "Time is saved. No score yet: tool does not know this song's notes. Press \"Teach tool this song\" once." : "Time is saved. No score: microphone did not hear enough singing.") : "Checked against the singer's notes in the video. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") + (acc >= 70 ? "Goal reached." : "Repeat the red parts of the map."));
 };
 async function scapStart() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { toast("Not possible on this device. Do it once in Chrome on your computer."); return; }
@@ -1400,7 +1407,7 @@ function svRefAt(t) { if (t === null || !sv) return []; const i = Math.floor(t /
 const svChords = id => { const r = sref(id); if (!r || !r.c) return []; const cnt = {}; r.c.forEach(x => { if (x) cnt[x] = (cnt[x] || 0) + 1; }); const tot = r.c.filter(Boolean).length; return Object.keys(cnt).filter(k => cnt[k] >= Math.max(2, tot * 0.04)).sort((a, b) => cnt[b] - cnt[a]).slice(0, 8); };
 listeners.add(m => {
   if (!sv || !sv.t0) return; sv.nt++; if (m !== null) sv.nh++;
-  const s = S.songs.find(x => x.id === sv.sid), sh = (s && s.keyShift) || 0, vt = svTime(), h = el("svHear"); let txt = m === null ? "I cannot hear you. Sing with the singer." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
+  const s = (S.reels || []).find(x => x.id === sv.sid), sh = (s && s.keyShift) || 0, vt = svTime(), h = el("svHear"); let txt = m === null ? "I cannot hear you. Sing with the singer." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
   const r = sref(sv.vid), j = vt === null ? -1 : Math.floor(vt / 2); sv.chord = r && r.c && r.c[j] ? tr1(r.c[j], sh, true) : "–";
   if (m !== null && vt !== null) { const c = svRefAt(vt).map(x => x + sh);
     if (c.length) { const q = sv.seg[Math.floor(vt / SEG)] = sv.seg[Math.floor(vt / SEG)] || [0, 0], best = c.slice().sort((x, y) => Math.abs(pcDiff(m, x)) - Math.abs(pcDiff(m, y)))[0], d = pcDiff(m, best), nm = NOTE[((Math.round(best) % 12) + 12) % 12]; sv.tot++; q[1]++;
@@ -1419,19 +1426,26 @@ function svPaint(light) {
   if (light) return;
   if (lb) { const k = srefKnown(sv.vid); lb.innerHTML = sv.learn ? '<b class="text-accent">Learning this song at double speed. Keep this tab open, no singing needed.</b>' : k >= 30 ? `<span class="good font-semibold">✓ Tool knows the singer's notes for ${k}% of this video.</span> <a class="underline cursor-pointer dim text-xs" onclick="svLearn()">Learn again</a>` : '<b>Teach tool this song · once</b><span class="dim text-xs block">Press button, choose "This tab", switch on "Also share tab audio". Video plays at double speed and tool learns singer\'s notes and chords. Then every time you sing, it checks you against the singer.</span><button class="btn primary mt-2" onclick="svLearn()">Teach tool this song</button>'; }
 }
-function svCard(s) {
-  const plays = (s.plays || []).filter(p => p.v), last = plays[plays.length - 1];
-  if (!s.yt) return `<div class="card"><h2>Sing with original song · voice practice</h2><div class="dim text-[13px] mb-2">Paste this song's YouTube link once. Tool learns the singer's notes and chords from it. Then you sing along and it tells you how right your voice is.</div><div class="row"><input id="svLink" class="flex-1 min-w-[220px]" placeholder="https://www.youtube.com/watch?v=..."><button class="btn primary" onclick="svSetLink()">Save link</button></div></div>`;
-  if (!svOpen) return `<div class="card"><div class="row justify-between"><span><b>Sing with original song</b><span class="dim text-[13px] block">${srefKnown(s.yt) >= 30 ? "Tool knows this song's notes." : "Tool has not learned this song yet."}${last ? ` Last time: ${last.key === null ? "no score" : last.key + "%"} (${last.d}).` : ""}</span></span><button class="btn primary" onclick="svShow()">Open video</button></div></div>`;
-  const ch = svChords(s.yt).map(x => tr1(x, s.keyShift || 0, true));
-  return `<div class="card !border-accent"><div class="row justify-between"><b>Sing with original song</b><span class="row"><a class="dim text-xs underline cursor-pointer" onclick="svChange()">Change video</a><button class="btn sm" onclick="svShow()">Close video</button></span></div>
-    <div id="svLearnState" class="mt-2"></div>
+function vReel() {
+  const s = reel(); if (!s) return '<div class="card">Not found. <button class="btn sm" onclick="go(\'setlist\')">← Songs</button></div>';
+  const ch = svChords(s.yt).map(x => tr1(x, s.keyShift || 0, true)), plays = s.plays || [];
+  return `<div class="card !border-accent"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button><a class="dim text-xs underline cursor-pointer" onclick="reelDel()">Remove</a></div>
+    <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim text-[13px]">Reels practice · sing raw with the original song, voice only</div>
+    <div class="mt-3">${clockBox("reels")}</div>
+    <div id="svLearnState" class="mt-3"></div>
     <div class="row mt-3 items-end"><button class="btn primary !text-base !px-5 !py-2.5" id="svBtn" onclick="svPlay()">▶ Mic on, play and sing</button><button class="btn" onclick="svFinish()">Finish and save score</button>
       <div class="ml-auto row"><div class="text-right"><div class="dim text-xs">CHORD NOW</div><div id="svChord" class="text-2xl font-bold">–</div></div><div class="text-right"><div class="dim text-xs">YOUR VOICE ACCURACY</div><div id="svAcc" class="text-2xl font-bold dim">–</div></div></div></div>
     <div id="svHear" class="text-lg dim mt-2">Use headphones, so the microphone hears only you.</div>
     <div class="mt-3"><div class="row justify-between"><b>Accuracy map</b><span class="dim text-xs">green = right · yellow = mixed · red = wrong · grey = singer silent or not heard</span></div><div id="svMap" class="mt-1"></div></div>
     ${ch.length ? `<div class="mt-3 text-[13px]"><b>Chords tool heard in video</b> <span class="dim">(rough, most used first${s.keyShift ? ", moved to your key" : ""}):</span> ${ch.map(x => `<span class="pill">${esc(x)}</span>`).join(" ")}</div>` : ""}
-    ${s.keyShift ? `<div class="dim text-xs mt-1">You sing this song ${s.keyShift > 0 ? "+" + s.keyShift : s.keyShift} steps from original. Tool moves singer's notes by the same, so you can sing in your key.</div>` : ""}</div>`;
+    <div class="row mt-3 text-[13px]"><span class="dim">Sing higher or lower than original:</span><select class="w-[90px]" onchange="reelKey(this.value)">${[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(k => `<option value="${k}" ${(s.keyShift || 0) === k ? "selected" : ""}>${k > 0 ? "+" + k : k}</option>`).join("")}</select><span class="dim">Tool moves singer's notes by the same.</span></div></div>
+  ${plays.length ? `<div class="card"><h2>Your takes</h2><table class="w-full text-[13px]"><tr class="dim text-left"><th class="font-normal">Date</th><th class="font-normal">Length</th><th class="font-normal">Voice</th><th class="font-normal">Not heard</th></tr>${plays.slice(-10).reverse().map(p => `<tr class="border-t border-line"><td class="py-1">${p.d}</td><td>${fmt(p.sec)}</td><td>${p.acc === null ? "–" : `<b class="${accCls(p.acc)}">${p.acc}%</b>`}</td><td>${p.heard === null ? "–" : 100 - p.heard + "%"}</td></tr>`).join("")}</table></div>` : ""}`;
+}
+function reelsCard() {
+  const R = S.reels || [];
+  return `<div class="card"><h2>Reels practice · sing raw with original song</h2><div class="dim text-[13px] mb-2">Voice only, no guitar. Paste a song's YouTube link once. Tool learns the singer's notes, then tells you how right your voice is.</div>
+    <div class="row"><input id="rlTitle" class="flex-1 min-w-[140px]" placeholder="Song name"><input id="rlLink" class="flex-[2] min-w-[200px]" placeholder="YouTube link"><button class="btn primary" onclick="reelAdd()">Add</button></div>
+    ${R.length ? `<div class="mt-3">${R.map(r => { const l = (r.plays || []).slice(-1)[0]; return `<div class="row py-2 border-t border-line cursor-pointer" onclick="reelOpen('${r.id}')"><b class="flex-1">${esc(r.title)}</b><span class="dim text-[13px]">${srefKnown(r.yt) >= 30 ? "notes learned" : "not learned yet"}</span><span class="text-[13px] w-[80px] text-right">${l && l.acc !== null && l.acc !== undefined ? `<b class="${accCls(l.acc)}">${l.acc}%</b>` : "–"}</span></div>`; }).join("")}</div>` : ""}</div>`;
 }
 const chk = ok => ok ? '<span class="good">✓</span>' : '<span class="dim">○</span>';
 const cur = () => S.songs.find(x => x.id === openSong);
