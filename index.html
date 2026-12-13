@@ -856,6 +856,44 @@ function ccPaint() {
   b.innerHTML = `<div class="row">${cc.list.map((x, i) => `<span class="pill !text-sm !px-3 !py-1 ${cc.ok[i] === true ? "s3" : cc.ok[i] === false ? "s1" : i === cc.i ? "s2" : ""}">${esc(x.shape)}${cc.ok[i] === true ? " ✓" : cc.ok[i] === false ? " ✗" : ""}</span>`).join("")}</div>
    <div class="row items-end mt-3"><div><div class="dim text-xs">STRUM NOW</div><div class="big">${esc(cc.list[cc.i].shape)}</div></div><div><div class="dim text-xs">TOOL HEARS (real pitch)</div><div class="text-2xl font-bold ${cc.hit ? "good" : ""}">${esc(cc.heard)}</div><div class="dim text-xs">wants ${esc(cc.list[cc.i].sound)}</div></div><button class="btn sm" onclick="ccSkip()">Skip</button></div>`;
 }
+/* ---------- strum timing: finds strum hits in a recording, then checks tempo and steadiness ---------- */
+function strumCore(x, sr) {
+  const hop = Math.round(sr * 0.01), n = Math.floor(x.length / hop); if (n < 1000) return null;
+  const e = new Float32Array(n); let p = 0;
+  for (let i = 0; i < n; i++) { let a = 0; for (let j = i * hop, k = j + hop; j < k; j++) { const d = x[j] - p; p = x[j]; a += d * d; } e[i] = Math.log(1e-9 + a); }
+  const f = new Float32Array(n); for (let i = 1; i < n; i++) f[i] = Math.max(0, e[i] - e[i - 1]);
+  const on = []; let last = -99;
+  for (let i = 25; i < n - 25; i++) {
+    let m = 0, sd = 0; for (let j = i - 25; j < i + 25; j++) m += f[j]; m /= 50; for (let j = i - 25; j < i + 25; j++) sd += (f[j] - m) ** 2; sd = Math.sqrt(sd / 50);
+    if (f[i] > m + 1.5 * sd && f[i] > 0.8 && f[i] >= f[i - 1] && f[i] >= f[i + 1] && i - last >= 9) { on.push(i / 100); last = i; }
+  }
+  if (on.length < 20) return null;
+  const ac_ = lagLo => { let best = 0, bl = 0; const g = new Float32Array(n); for (let i = 2; i < n - 2; i++) g[i] = f[i - 2] * 0.5 + f[i - 1] + f[i] + f[i + 1] + f[i + 2] * 0.5;
+    const C = []; for (let L = 15; L <= 50; L++) { let c = 0; for (let i = 0; i + L < n; i++) c += g[i] * g[i + L]; C[L] = c; const w = c * Math.exp(-0.5 * (Math.log2(L / 33) / 0.7) ** 2); if (L >= 17 && w > best) { best = w; bl = L; } }
+    const hb = Math.round(bl / 2); if (hb >= 17 && Math.max(C[hb - 1], C[hb], C[hb + 1]) >= 0.7 * C[bl]) bl = [hb - 1, hb, hb + 1].reduce((a, b) => C[b] > C[a] ? b : a); return bl; };
+  // h = time between down and up strum (half a beat); refine it to 1/10 frame
+  let h0 = ac_(); { let bh = h0, bs = -1; for (let L = h0 - 1; L <= h0 + 1; L += 0.05) { let c = 0; on.forEach(t => { const r = t * 100 / L; c += Math.cos(2 * Math.PI * (r - Math.round(r))); }); if (c > bs) { bs = c; bh = L; } } h0 = bh; }
+  const h = h0 / 100, bpm = Math.round(30 / h);
+  // each hit compared with the steady grid around it (5 s window), so slow drift is not counted as a miss
+  let ok = 0, tot = 0;
+  on.forEach(t => {
+    const w = on.filter(u => Math.abs(u - t) <= 2.5); let cs = 0, sn = 0; w.forEach(u => { const a = 2 * Math.PI * u / h; cs += Math.cos(a); sn += Math.sin(a); });
+    const ph = Math.atan2(sn, cs) / (2 * Math.PI) * h, dev = Math.abs(((t - ph) / h - Math.round((t - ph) / h)) * h);
+    tot++; if (dev <= 0.04) ok++;
+  });
+  const span = on[on.length - 1] - on[0], seg = (a, b) => { const w = on.filter(t => t >= a && t <= b); if (w.length < 8) return null; const iv = []; for (let i = 1; i < w.length; i++) { const r = (w[i] - w[i - 1]) / h; const q = Math.round(r); if (q >= 1 && q <= 4 && Math.abs(r - q) < 0.25) iv.push((w[i] - w[i - 1]) / q); } if (iv.length < 5) return null; iv.sort((a, b) => a - b); return Math.round(30 / iv[iv.length >> 1]); };
+  const third = span / 3, a = seg(on[0], on[0] + third), b = seg(on[0] + 2 * third, on[on.length - 1]);
+  return { bpm, steady: Math.round(ok / tot * 100), hits: on.length, from: a, to: b };
+}
+async function strumAnalyse(blob) {
+  try { const c = new OfflineAudioContext(1, 1, 44100), ab = await c.decodeAudioData(await blob.arrayBuffer()); const x = ab.getChannelData(0); return strumCore(x, ab.sampleRate); } catch (e) { return null; }
+}
+function strumWords(r) {
+  if (!r) return "Strumming: not enough strums heard to check.";
+  const v = r.steady >= 80 ? "steady" : r.steady >= 60 ? "mostly steady" : "not steady";
+  const dr = r.from && r.to && Math.abs(r.to - r.from) >= Math.max(4, r.from * 0.06) ? (r.to > r.from ? ` You sped up from ${r.from} to ${r.to} bpm.` : ` You slowed down from ${r.from} to ${r.to} bpm.`) : " Speed stayed the same start to end.";
+  return `Strumming: ${v}. ${r.steady}% of strums landed on the beat. Speed about ${r.bpm} bpm.${dr}`;
+}
 /* ---------- play and sing (guitar + voice together) ---------- */
 let pa = null, paLast = null;
 const chordPcs = n => { const r = pcOf(n); return r < 0 ? [] : [r, (r + (/^[A-G][#b♯♭]?m(?!aj)/.test(n) ? 3 : 4)) % 12, (r + 7) % 12]; };
@@ -888,7 +926,7 @@ function paStop() {
   clearInterval(pa.t); const s = cur(), sec = Math.round((Date.now() - pa.t0) / 1000), fr = pa.frames;
   const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: fr.length >= 50 ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null };
   const rec = pa.rec, chunks = pa.chunks; pa = null; paLast = { id: s.id, res, url: null };
-  if (rec) { rec.onstop = () => { const b = new Blob(chunks, { type: rec.mimeType }); paLast.url = URL.createObjectURL(b); if (sec >= 30) recPut(res.k, b); render(); }; rec.stop(); }
+  if (rec) { rec.onstop = async () => { const b = new Blob(chunks, { type: rec.mimeType }); paLast.url = URL.createObjectURL(b); if (sec >= 30) recPut(res.k, b); render(); if (sec >= 30) { const r = await strumAnalyse(b); if (r) { res.strum = r.steady; res.bpm = r.bpm; res.bpmFrom = r.from; res.bpmTo = r.to; save(); } if (resCard && resCard.title === "Recording · " + esc(s.title)) { resCard.note = strumWords(r) + " " + resCard.note; render(); } } }; rec.stop(); }
   if (sec >= 30) { s.plays = s.plays || []; s.plays.push(res); save(); }
   if (sec >= 30) { const v = [res.chord, res.key].filter(q => q !== null); showScore("Recording · " + esc(s.title), v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null, "Listen to it below, then mark it."); } else { render(); toast("Under 30 seconds: not counted."); }
 }
