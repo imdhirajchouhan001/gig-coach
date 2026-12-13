@@ -88,6 +88,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
   .big { font-size: 34px; }
   #toast { bottom: 84px; }
 }
+@media (min-width: 1024px) { aside { position: sticky; top: var(--topH, 64px); align-self: start; max-height: calc(100vh - var(--topH, 64px) - 12px); overflow-y: auto; overscroll-behavior: contain; } }
 @media print { aside, .topbar, .noprint { display: none !important; } body, .card { background: #fff !important; color: #000 !important; border: 0 !important; } .wrap { display: block !important; } td, .dim { color: #000 !important; } }
 </style>
 </head>
@@ -380,6 +381,8 @@ function setTheme(flip) {
   const h = document.documentElement; if (flip) { h.classList.toggle("dark"); localStorage.setItem("gigcoach-theme", h.classList.contains("dark") ? "dark" : "light"); }
   el("themeBtn").textContent = h.classList.contains("dark") ? "Light mode" : "Dark mode"; drawMeter(null);
 }
+function topH() { const t = document.querySelector(".topbar"); if (t) document.documentElement.style.setProperty("--topH", (t.offsetHeight + 12) + "px"); }
+addEventListener("resize", topH); addEventListener("load", topH);
 function drawMeter(m) {
   if (m !== null) {
     const near = Math.round(m), cents = Math.round((m - near) * 100);
