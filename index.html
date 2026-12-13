@@ -1360,7 +1360,7 @@ function svState(st) {
   if (st === 2 && !sv.userPause && (sv.t0 || sv.learn)) { const dev = Date.now() - svDevAt < 3000, hid = document.visibilityState !== "visible"; sv.stopNote = "Video paused by itself at " + fmt(Math.round(svTime() || 0)) + (dev ? ": headphones or sound device changed." : hid ? ": this tab was in the background." : ": paused inside the video or by YouTube.") + " Press ▶ to continue."; S.svStops = [...(S.svStops || []).slice(-9), { at: Date.now(), vid: sv.vid, t: Math.round(svTime() || 0), dev, hid, learn: !!sv.learn, mic: micOn }];
     if (sv.learn && (sv.retry = (sv.retry || 0) + 1) <= 5) { setTimeout(() => { try { sv && sv.learn && sv.player.playVideo(); } catch (e) {} }, 400); } }
   if (st === 1) { sv.userPause = false; sv.stopNote = ""; }
-  if (sv.learn) { if (st === 1 && sv.player.getPlaybackRate && sv.player.getPlaybackRate() !== 2) sv.player.setPlaybackRate(2); if (st === 0) { svSaveRef(); save(); sv.learn = false; scapStop(); try { sv.player.setPlaybackRate(1); } catch (e) {} toast("Tool learned this song: " + srefKnown(sv.vid) + "% of it has a singer note."); } svPaint(); return; }
+  if (sv.learn) { if (st === 1 && sv.player.getPlaybackRate && sv.player.getPlaybackRate() !== 2) sv.player.setPlaybackRate(2); if (st === 0) { const snd = scap && scap.ticks ? Math.round(scap.loud / scap.ticks * 100) : 0; svSaveRef(); save(); sv.learn = false; scapStop(); try { sv.player.setPlaybackRate(1); } catch (e) {} { const k = srefKnown(sv.vid); svMsg = snd < 20 ? "Tool got almost no sound from the video (" + snd + "% of the time). Teach again and switch on \"Also share tab audio\" in the share box." : k < 30 ? "Tool heard the video but found a clear singer note in only " + k + "% of it. Score will be rough for this song." : ""; toast("Tool learned this song: singer note found in " + k + "% of it."); } } svPaint(); return; }
   if (st === 1) { if (!sv.t0) sv.t0 = Date.now(); if (!micOn) micToggle().then(svPaint); }
   else if (st === 2 || st === 0) svCommit();
   if (st === 0) svFinish(); else svPaint();
@@ -1371,7 +1371,7 @@ window.svSeek = t => { if (sv && sv.player && sv.player.seekTo) { sv.player.seek
 window.svLearn = async () => {
   if (!sv || !sv.player || !sv.player.loadVideoById) { toast("Video is still loading."); return; }
   if (!scap) await scapStart(); if (!scap) return;
-  if (sv.t0) { sv.player.pauseVideo(); svCommit(); } sv.learn = true; sv.player.seekTo(0, true); sv.player.playVideo(); svPaint();
+  if (sv.t0) { sv.userPause = true; sv.player.pauseVideo(); svCommit(); } if (S.sref && S.sref[sv.vid]) delete S.sref[sv.vid]; sv.cap = {}; sv.ccap = {}; scap.ticks = scap.loud = scap.found = 0; sv.learn = true; sv.retry = 0; sv.player.seekTo(0, true); sv.player.playVideo(); svPaint();
 };
 window.svFinish = () => {
   if (!sv) return; svCommit(); svSaveRef(); const s = (S.reels || []).find(x => x.id === sv.sid), sec = sv.sec, tot = sv.tot, acc = tot >= 50 ? Math.round(sv.ok / tot * 100) : null, hi = sv.hi, lo = sv.lo, dur = svDur() || sec;
@@ -1381,36 +1381,59 @@ window.svFinish = () => {
   s.plays = s.plays || []; s.plays.push({ k: "v" + Date.now(), d: today(), sec, acc, heard, map }); s.mod = Date.now(); { const d = today(), x = S.days[d] = S.days[d] || {}; x.t = x.t || {}; x.t.reels = (x.t.reels || 0) + sec; } save();
   showScore("Reels practice · " + esc(s.title), acc, acc === null ? (srefKnown(s.yt) < 30 ? "Time is saved. No score yet: tool does not know this song's notes. Press \"Teach tool this song\" once." : "Time is saved. No score: microphone did not hear enough singing.") : "Checked against the singer's notes in the video. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") + (acc >= 70 ? "Goal reached." : "Repeat the red parts of the map."));
 };
+function scapGraph(src, st) {
+  // singer sits in the middle of the stereo picture, most instruments at the sides: mid = L+R, side = L-R, singer ≈ mid minus side
+  const sp = ac.createChannelSplitter(2), mid = ac.createGain(), side = ac.createGain(), inv = ac.createGain(), anM = ac.createAnalyser(), anS = ac.createAnalyser(), an2 = ac.createAnalyser();
+  mid.gain.value = 0.5; side.gain.value = 0.5; inv.gain.value = -1; [anM, anS].forEach(a => { a.fftSize = 4096; a.smoothingTimeConstant = 0; a.minDecibels = -120; }); an2.fftSize = 16384;
+  src.connect(sp); sp.connect(mid, 0); sp.connect(mid, 1); sp.connect(side, 0); sp.connect(inv, 1); inv.connect(side); mid.connect(anM); side.connect(anS); src.connect(an2);
+  scap = { st, anM, anS, an2, fm: new Float32Array(2048), fs: new Float32Array(2048), buf2: new Float32Array(16384), k: 0, ticks: 0, loud: 0, found: 0, t: setInterval(scapTick, 30) };
+}
 async function scapStart() {
   svMsg = "";
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { svMsg = "Not possible on this device. Do it once in Chrome on your computer."; svPaint(); return; }
   let st = null;
-  try { st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, preferCurrentTab: true, selfBrowserSurface: "include", systemAudio: "exclude" }); }
+  try { st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 }, preferCurrentTab: true, selfBrowserSurface: "include", systemAudio: "exclude" }); }
   catch (e) { svMsg = e && e.name === "NotAllowedError" ? (/system/i.test(e.message) ? "Mac blocked Chrome from sharing. Open System Settings > Privacy & Security > Screen & System Audio Recording, switch on Google Chrome, then restart Chrome." : "Share box was closed without sharing. Press the button again, then press Share in the box.") : "Sharing failed: " + (e ? e.name + ": " + e.message : "unknown error"); svPaint(); return; }
   try {
     ac = ac || new AudioContext(); await ac.resume();
     if (!st.getAudioTracks().length) { st.getTracks().forEach(t => t.stop()); svMsg = 'Tool got the picture but no sound. Press the button again. In the box choose "This tab" (not Window or Entire screen) and switch on "Also share tab audio" at the bottom before pressing Share.'; svPaint(); return; }
-    const src = ac.createMediaStreamSource(new MediaStream(st.getAudioTracks())), hp = ac.createBiquadFilter(), lp = ac.createBiquadFilter(), an = ac.createAnalyser(), an2 = ac.createAnalyser();
-    hp.type = "highpass"; hp.frequency.value = 130; lp.type = "lowpass"; lp.frequency.value = 1100; an.fftSize = 2048; an2.fftSize = 16384;
-    src.connect(hp); hp.connect(lp); lp.connect(an); src.connect(an2);
-    scap = { st, an, an2, buf: new Float32Array(2048), buf2: new Float32Array(16384), k: 0, t: setInterval(scapTick, 40) }; st.getAudioTracks()[0].onended = scapStop;
+    scapGraph(ac.createMediaStreamSource(new MediaStream(st.getAudioTracks())), st); st.getAudioTracks()[0].onended = scapStop;
   } catch (e) { try { st.getTracks().forEach(t => t.stop()); } catch (x) {} svMsg = "Sharing started but tool could not read the sound: " + e.name + ": " + e.message; svPaint(); }
 }
 function scapStop() { if (!scap) return; clearInterval(scap.t); scap.st.getTracks().forEach(t => t.stop()); scap = null; if (sv) sv.learn = false; svPaint(); }
+/* finds the sung note in a full song: harmonic sum over the middle-of-stereo spectrum. Returns pitch class 0..12 (octave does not matter for scoring). dB spectra in. */
+function melodyPc(dbM, dbS, sr, N) {
+  const n = dbM.length, hz = sr / N, c = melodyPc.c && melodyPc.c.length === n ? melodyPc.c : (melodyPc.c = new Float32Array(n)); let lvl = 0;
+  // below 200 Hz is bass and drum: ignored. Voice is found from its overtones.
+  for (let k = 0; k < n; k++) { const f = k * hz, m = Math.pow(10, dbM[k] / 20), s2 = Math.pow(10, dbS[k] / 20); c[k] = f < 200 ? 0 : Math.sqrt(Math.max(0, m - s2)) * Math.min(1, (f - 200) / 300); if (f > 150 && f < 4000) lvl += m * m; }
+  if (lvl < 1e-7) return { pc: null, loud: false };
+  const at = f => { const x = f / hz, k = Math.floor(x); return k + 1 < n ? c[k] + (c[k + 1] - c[k]) * (x - k) : 0; };
+  const sal = melodyPc.s || (melodyPc.s = new Float32Array(331)); let best = -1, bm = 0, q = 0;
+  for (let m = 43; q < 331; m += 0.1, q++) { const f0 = 440 * Math.pow(2, (m - 69) / 12); let v = 0, w = 1; for (let h = 1; h <= 10 && h * f0 < 5000; h++) { v += w * at(h * f0); w *= 0.9; } sal[q] = v; if (v > best) { best = v; bm = m; } }
+  const med2 = Float32Array.from(sal).sort()[165];
+  if (best < 2.0 * med2) return { pc: null, loud: true };
+  return { pc: ((bm % 12) + 12) % 12, loud: true };
+}
+/* one note for a half-second bucket: the pitch class heard most, averaged; null if nothing clear */
+function pcAgg(a) {
+  if (!a || a.length < 3) return null; const bins = Array(12).fill(0); a.forEach(v => bins[Math.round(v) % 12]++); const mo = bins.indexOf(Math.max(...bins));
+  if (bins[mo] < 3 || bins[mo] < a.length * 0.34) return null; let sm = 0, k = 0; a.forEach(v => { const d = pcDiff(v, mo); if (Math.abs(d) <= 0.5) { sm += d; k++; } });
+  return 48 + (((mo + sm / k) % 12) + 12) % 12;
+}
 function scapTick() {
   if (!scap || !sv || !(sv.t0 || sv.learn)) return; const t = svTime(); if (t === null) return;
-  scap.an.getFloatTimeDomainData(scap.buf); const hz = detectPitch(scap.buf, ac.sampleRate), i = Math.floor(t / STEP);
-  sv.cap[i] = sv.cap[i] || []; if (hz && hz > 80 && hz < 1100) sv.cap[i].push(hzToMidi(hz));
-  if (++scap.k % 12 === 0) { scap.an2.getFloatTimeDomainData(scap.buf2); const c = detectChord(scap.buf2, ac.sampleRate); if (c) { const j = Math.floor(t / 2); (sv.ccap[j] = sv.ccap[j] || []).push(c.name); } }
+  scap.anM.getFloatFrequencyData(scap.fm); scap.anS.getFloatFrequencyData(scap.fs); const r = melodyPc(scap.fm, scap.fs, ac.sampleRate, 4096), i = Math.floor(t / STEP);
+  scap.ticks++; if (r.loud) scap.loud++; sv.cap[i] = sv.cap[i] || []; if (r.pc !== null) { sv.cap[i].push(48 + r.pc); scap.found++; }
+  if (++scap.k % 6 === 0) { scap.an2.getFloatTimeDomainData(scap.buf2); const c = detectChord(scap.buf2, ac.sampleRate); if (c) { const j = Math.floor(t / 2); (sv.ccap[j] = sv.ccap[j] || []).push(c.name); } }
 }
 function svSaveRef() {
   if (!sv || (!Object.keys(sv.cap).length && !Object.keys(sv.ccap).length)) return; const dur = svDur(); if (!dur) return;
   S.sref = S.sref || {}; const r = S.sref[sv.vid] = S.sref[sv.vid] || { dur, n: Array(Math.ceil(dur / STEP)).fill(null), c: Array(Math.ceil(dur / 2)).fill(null) };
-  Object.keys(sv.cap).forEach(k => { const a = sv.cap[k]; if (+k < r.n.length && a.length >= 3) r.n[+k] = Math.round(med(a) * 10) / 10; });
+  Object.keys(sv.cap).forEach(k => { const v = pcAgg(sv.cap[k]); if (+k < r.n.length && v !== null) r.n[+k] = Math.round(v * 10) / 10; });
   Object.keys(sv.ccap).forEach(k => { const a = sv.ccap[k], cnt = {}; a.forEach(x => cnt[x] = (cnt[x] || 0) + 1); const best = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0]; if (+k < r.c.length && cnt[best] >= 2) r.c[+k] = best; });
   sv.cap = {}; sv.ccap = {}; save();
 }
-function svRefAt(t) { if (t === null || !sv) return []; const i = Math.floor(t / STEP), r = sref(sv.vid), out = []; for (let k = i - 1; k <= i + 1; k++) { const live = sv.cap[k]; if (live && live.length >= 3) out.push(med(live)); else if (r && r.n[k]) out.push(r.n[k]); } return out; }
+function svRefAt(t) { if (t === null || !sv) return []; const i = Math.floor(t / STEP), r = sref(sv.vid), out = []; for (let k = i - 1; k <= i + 1; k++) { const live = pcAgg(sv.cap[k]); if (live !== null) out.push(live); else if (r && r.n[k]) out.push(r.n[k]); } return out; }
 const svChords = id => { const r = sref(id); if (!r || !r.c) return []; const cnt = {}; r.c.forEach(x => { if (x) cnt[x] = (cnt[x] || 0) + 1; }); const tot = r.c.filter(Boolean).length; return Object.keys(cnt).filter(k => cnt[k] >= Math.max(2, tot * 0.04)).sort((a, b) => cnt[b] - cnt[a]).slice(0, 8); };
 listeners.add(m => {
   if (!sv || !sv.t0) return; sv.nt++; if (m !== null) sv.nh++;
