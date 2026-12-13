@@ -201,13 +201,64 @@ async function load() {
   if (!S || !S.songs) S = fresh();
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
-  volPaint(); render();
+  volPaint(); render(); syncNow();
   try { const r = await fetch("refs.json"); if (r.ok) { BUILT = await r.json(); if (view === "lesson") lsPaint(); } } catch (e) {}
 }
 let saveT = null, hasServer = false;
+/* ---------- sync between devices (secret gist in the user's own GitHub account) ---------- */
+const SYK = "gigcoach-sync", GFILE = "gigcoach.json", GDESC = "Gig Coach data (private practice progress)";
+let SY = (() => { try { return JSON.parse(localStorage.getItem(SYK)) || {}; } catch (e) { return {}; } })(), syT = null, syBusy = false;
+const uniq = (a, b) => { const out = [], seen = new Set(); [...(a || []), ...(b || [])].forEach(x => { const k = JSON.stringify(x); if (!seen.has(k)) { seen.add(k); out.push(x); } }); return out; };
+const uniqBy = (a, b, f) => { const m = new Map(); [...(a || []), ...(b || [])].forEach(x => { const k = f(x); if (!m.has(k)) m.set(k, x); }); return [...m.values()]; };
+function mergeState(a, b) {
+  if (!b || !b.songs) return a; if (!a || !a.songs) return b;
+  const newer = (a.mod || 0) >= (b.mod || 0) ? a : b, older = newer === a ? b : a, out = JSON.parse(JSON.stringify(older));
+  Object.assign(out, JSON.parse(JSON.stringify(newer)));
+  out.days = {}; new Set([...Object.keys(a.days || {}), ...Object.keys(b.days || {})]).forEach(d => {
+    const x = (a.days || {})[d] || {}, y = (b.days || {})[d] || {}, r = Object.assign({}, x, y); r.t = {};
+    new Set([...Object.keys(x.t || {}), ...Object.keys(y.t || {})]).forEach(k => r.t[k] = Math.max((x.t || {})[k] || 0, (y.t || {})[k] || 0));
+    ["rzSec", "voiceMin", "min"].forEach(k => { if (x[k] || y[k]) r[k] = Math.max(x[k] || 0, y[k] || 0); }); out.days[d] = r; });
+  ["checks", "drills", "lessons", "sessions", "guitar", "gigs", "requests"].forEach(k => { if (a[k] || b[k]) out[k] = uniq(a[k], b[k]); });
+  out.songs = uniqBy(a.songs, b.songs, x => x.id).map(x => {
+    const p = a.songs.find(q => q.id === x.id), q = b.songs.find(r => r.id === x.id); if (!p || !q) return JSON.parse(JSON.stringify(p || q));
+    const nw = (p.mod || 0) >= (q.mod || 0) ? p : q, r = JSON.parse(JSON.stringify(nw));
+    if (!r.sheet && (p.sheet || q.sheet)) r.sheet = p.sheet || q.sheet;
+    ["recalls", "runs", "takes", "chordChecks"].forEach(k => { if (p[k] || q[k]) r[k] = uniq(p[k], q[k]); });
+    if (p.plays || q.plays) r.plays = uniqBy(p.plays, q.plays, z => z.k || JSON.stringify(z)); return r; });
+  out.ref = {}; new Set([...Object.keys(a.ref || {}), ...Object.keys(b.ref || {})]).forEach(id => { const x = (a.ref || {})[id], y = (b.ref || {})[id]; out.ref[id] = !x ? y : !y ? x : { n: x.n.map((v, k) => v !== null && v !== undefined ? v : (y.n[k] !== undefined ? y.n[k] : null)) }; });
+  out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
+}
+async function gh(path, opt = {}) { const r = await fetch("https://api.github.com" + path, Object.assign({}, opt, { headers: { Authorization: "Bearer " + SY.token, Accept: "application/vnd.github+json", "Content-Type": "application/json" } })); if (!r.ok) { const e = new Error("GitHub " + r.status); e.status = r.status; throw e; } return r.json(); }
+const syShow = t => { SY.msg = t; const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
+const busyNow = () => rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
+async function syncNow(force) {
+  if (!SY.token || !SY.gist || syBusy || !S) return; syBusy = true;
+  try {
+    const g = await gh("/gists/" + SY.gist), f = g.files[GFILE]; let remote = null;
+    if (f) { const txt = f.truncated ? await (await fetch(f.raw_url)).text() : f.content; try { remote = JSON.parse(txt); } catch (e) {} }
+    const before = JSON.stringify(S), merged = mergeState(S, remote), out = JSON.stringify(merged);
+    if (!remote || out !== JSON.stringify(remote)) await gh("/gists/" + SY.gist, { method: "PATCH", body: JSON.stringify({ files: { [GFILE]: { content: out } } }) });
+    if (out !== before) { S = merged; localStorage.setItem("gigcoach", out); if (!busyNow()) render(); }
+    SY.at = Date.now(); localStorage.setItem(SYK, JSON.stringify(SY)); syShow("Synced " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+  } catch (e) { syShow(e.status === 401 ? "Sync key not valid. Paste a new one in More." : "Sync failed, will retry"); }
+  syBusy = false;
+}
+function syncSoon() { if (!SY.token) return; clearTimeout(syT); syT = setTimeout(syncNow, 6000); }
+window.syncConnect = async () => {
+  const t = (el("syncKey") || {}).value; if (!t || t.trim().length < 20) { toast("Paste the key first"); return; }
+  SY = { token: t.trim() }; syShow("Connecting…");
+  try {
+    await gh("/user"); const list = await gh("/gists?per_page=100"), hit = list.find(x => x.files && x.files[GFILE] && x.description === GDESC);
+    SY.gist = hit ? hit.id : (await gh("/gists", { method: "POST", body: JSON.stringify({ description: GDESC, public: false, files: { [GFILE]: { content: JSON.stringify(S) } } }) })).id;
+    localStorage.setItem(SYK, JSON.stringify(SY)); await syncNow(true); toast(hit ? "Connected. Progress from your other devices is merged in." : "Connected. This device's progress is now saved online."); render();
+  } catch (e) { SY = {}; localStorage.removeItem(SYK); syShow(""); toast(e.status === 401 ? "Key not valid. Check you copied all of it." : e.status === 403 ? "Key has no gist permission. Make a new one with 'gist' ticked." : "Could not connect. Check internet."); }
+};
+window.syncOff = () => { SY = {}; localStorage.removeItem(SYK); syShow("Saved in this browser"); render(); };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
+setInterval(() => syncNow(), 120000);
 if ("serviceWorker" in navigator && location.protocol !== "file:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 function save() {
-  localStorage.setItem("gigcoach", JSON.stringify(S));
+  S.mod = Date.now(); localStorage.setItem("gigcoach", JSON.stringify(S)); syncSoon();
   clearTimeout(saveT);
   if (!hasServer) { el("saveState").textContent = "Saved in this browser"; return; }
   saveT = setTimeout(async () => {
@@ -1095,9 +1146,18 @@ const tbtn = (k, dest) => bt && bt.key === k ? `<button class="btn primary" oncl
 const fmtH = m => m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m + " min";
 function vMore() {
   const b = (v, t, d) => `<button class="btn w-full !justify-start !py-3 mb-2 text-left" onclick="go('${v}')"><span><b>${t}</b><br><span class="dim text-[13px] font-normal">${d}</span></span></button>`;
-  return `<div class="card"><b>Use on your phone as an app</b>
+  const ago = SY.at ? Math.round((Date.now() - SY.at) / 60000) : null;
+  return `<div class="card !border-accent"><b>Same progress on all your devices</b>
+    ${SY.gist ? `<div class="mt-1"><span class="good font-semibold">✓ Sync is on for this device.</span> <span id="syncMsg" class="dim text-[13px]">${ago === null ? "" : ago < 1 ? "Synced just now" : "Synced " + ago + " min ago"}</span></div>
+      <div class="row mt-2"><button class="btn sm primary" onclick="syncNow()">Sync now</button><button class="btn sm" onclick="syncOff()">Turn off on this device</button></div>
+      <div class="dim text-xs mt-1">Turn it on once on each device: Mac Mini, laptop, phone. Same key works on all. Syncs when you open the app, every 2 minutes, and after you practise.</div>`
+    : `<div class="text-[13px] mt-1">Laptop, Mac Mini and phone each keep their own progress until you do this once per device:</div>
+      <ol class="text-[13px] list-decimal pl-5 mt-1 space-y-0.5"><li>Open <a class="underline text-accent" target="_blank" href="https://github.com/settings/tokens/new?scopes=gist&description=Gig%20Coach%20sync">this GitHub page</a> (sign in as you).</li><li>Expiration: choose "No expiration". Keep only "gist" ticked. Press "Generate token".</li><li>Copy the key (starts with ghp_) and paste it here.</li></ol>
+      <div class="row mt-2"><input id="syncKey" type="password" class="flex-1 min-w-[180px]" placeholder="Paste key here" autocomplete="off"><button class="btn primary" onclick="syncConnect()">Turn on sync</button></div>
+      <div class="dim text-xs mt-1">Progress goes into a secret file in your own GitHub account, not to anyone else. Key stays only in this browser. Recordings stay on each device (too large to sync). Use the same key on your phone: save it in your notes, or make a second key there.</div>`}</div>
+  <div class="card"><b>Use on your phone as an app</b>
     <div class="text-[13px] mt-1"><b>iPhone:</b> open this page in Safari, tap Share, tap "Add to Home Screen".<br><b>Android:</b> open this page in Chrome, tap ⋮ menu, tap "Install app" or "Add to Home screen".</div>
-    <div class="dim text-[13px] mt-1">Phone and computer keep separate progress. To move it: Progress page, "Save backup" on one device, "Load backup" on other.</div></div>
+    <div class="dim text-[13px] mt-1">Turn on sync above, and phone shows same progress as computer.</div></div>
   <div class="card"><div class="row"><span class="dim text-[13px]">Name shown on score card</span><input class="flex-1 min-w-[140px]" value="${esc(S.name || "")}" placeholder="Your name" onchange="S.name=this.value.trim();save()"></div>
     <div class="row mt-2"><span class="dim text-[13px]">Why me, in one line</span><input class="flex-1 min-w-[220px]" value="${esc(S.why || "")}" placeholder="Warm low voice. Old songs made new." onchange="S.why=this.value.trim();save()"></div>
     <div class="dim text-xs mt-1.5">Shown on top of Today and on every score card. One sentence a stranger can repeat about you. Change it when you find a truer one.</div></div><div class="card"><h2>More</h2>${b("guitar", "Guitar routine", "15 minutes: warm-up, chord changes, rhythm, technique. Barre help. Theory.")}${b("office", "Lyrics by heart", "For phone, away from guitar. No sound.")}${b("tools", "Tuner, metronome, slow-down player", "Small helpers.")}${b("gig", "Gig night", "Big-text song sheets on stage, request list, gig log.")}</div>`;
@@ -1173,7 +1233,7 @@ function nextStep(s) {
   return "Stage-ready. Review once every 2 weeks.";
 }
 window.key_ = v => { cur().keyShift = v === "" ? null : +v; save(); render(); };
-window.fld = (k, v) => { cur()[k] = v; save(); if (k !== "notes") render(); };
+window.fld = (k, v) => { cur()[k] = v; cur().mod = Date.now(); save(); if (k !== "notes") render(); };
 const _render0 = () => { if (cc) ccPaint(); };
 
 /* ---------- lesson videos (YouTube player inside the page) ---------- */
