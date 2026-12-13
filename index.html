@@ -13,6 +13,9 @@
 <title>Gig Coach</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 const C = n => `rgb(var(--c-${n}) / <alpha-value>)`;
 tailwind.config = { darkMode: "class", theme: { extend: { colors: Object.fromEntries(["stage", "panel", "panel2", "line", "ink", "dim", "accent", "onaccent", "good", "bad", "warn", "pit"].map(n => [n, C(n)])) } } };
@@ -95,6 +98,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
   <div id="chips" class="row"></div>
   <button class="btn sm" id="themeBtn" title="Switch light and dark mode"></button>
   <span id="saveState" class="text-xs text-dim hidden lg:inline"></span>
+  <span id="authBox"></span>
 </header>
 <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-ink text-stage font-semibold px-4 py-2 rounded-lg shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-20"></div>
 <div class="wrap">
@@ -201,13 +205,13 @@ async function load() {
   if (!S || !S.songs) S = fresh();
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
-  volPaint(); render(); syncNow(); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  volPaint(); render(); fbStart(); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   try { const r = await fetch("refs.json"); if (r.ok) { BUILT = await r.json(); if (view === "lesson") lsPaint(); } } catch (e) {}
 }
 let saveT = null, hasServer = false;
-/* ---------- sync between devices (secret gist in the user's own GitHub account) ---------- */
-const SYK = "gigcoach-sync", GFILE = "gigcoach.json", GDESC = "Gig Coach data (private practice progress)";
-let SY = (() => { try { return JSON.parse(localStorage.getItem(SYK)) || {}; } catch (e) { return {}; } })(), syT = null, syBusy = false;
+/* ---------- sync between devices: Google sign-in + Firestore (project gig-coach) ---------- */
+const FB_CFG = { apiKey: "AIzaSyBNRnnQ-cyNhJd6xYEvn7O_L7n0-wJf8zY", authDomain: "gig-coach.firebaseapp.com", projectId: "gig-coach", storageBucket: "gig-coach.firebasestorage.app", messagingSenderId: "631720112852", appId: "1:631720112852:web:df36f583f8cbc253764141" };
+let FB = null, ME = null, syT = null, syBusy = false, syAt = 0, syUnsub = null;
 const uniq = (a, b) => { const out = [], seen = new Set(); [...(a || []), ...(b || [])].forEach(x => { const k = JSON.stringify(x); if (!seen.has(k)) { seen.add(k); out.push(x); } }); return out; };
 const uniqBy = (a, b, f) => { const m = new Map(); [...(a || []), ...(b || [])].forEach(x => { const k = f(x); if (!m.has(k)) m.set(k, x); }); return [...m.values()]; };
 function mergeState(a, b) {
@@ -228,32 +232,49 @@ function mergeState(a, b) {
   out.ref = {}; new Set([...Object.keys(a.ref || {}), ...Object.keys(b.ref || {})]).forEach(id => { const x = (a.ref || {})[id], y = (b.ref || {})[id]; out.ref[id] = !x ? y : !y ? x : { n: x.n.map((v, k) => v !== null && v !== undefined ? v : (y.n[k] !== undefined ? y.n[k] : null)) }; });
   out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
 }
-async function gh(path, opt = {}) { const r = await fetch("https://api.github.com" + path, Object.assign({}, opt, { headers: { Authorization: "Bearer " + SY.token, Accept: "application/vnd.github+json", "Content-Type": "application/json" } })); if (!r.ok) { const e = new Error("GitHub " + r.status); e.status = r.status; throw e; } return r.json(); }
-const syShow = t => { SY.msg = t; const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
+const syShow = t => { const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
 const busyNow = () => rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
-async function syncNow(force) {
-  if (!SY.token || !SY.gist || syBusy || !S) return; syBusy = true;
+const myDoc = () => FB.db.collection("users").doc(ME.uid);
+function takeRemote(remote) {
+  if (!remote || !S) return; const before = JSON.stringify(S), merged = mergeState(S, remote), out = JSON.stringify(merged);
+  if (out !== before) { S = merged; localStorage.setItem("gigcoach", out); if (hasServer) fetch("api/state", { method: "POST", body: out }).catch(() => {}); if (!busyNow()) render(); }
+  return out;
+}
+async function syncNow() {
+  if (!FB || !ME || syBusy || !S) return; syBusy = true;
   try {
-    const g = await gh("/gists/" + SY.gist), f = g.files[GFILE]; let remote = null;
-    if (f) { const txt = f.truncated ? await (await fetch(f.raw_url)).text() : f.content; try { remote = JSON.parse(txt); } catch (e) {} }
-    const before = JSON.stringify(S), merged = mergeState(S, remote), out = JSON.stringify(merged);
-    if (!remote || out !== JSON.stringify(remote)) await gh("/gists/" + SY.gist, { method: "PATCH", body: JSON.stringify({ files: { [GFILE]: { content: out } } }) });
-    if (out !== before) { S = merged; localStorage.setItem("gigcoach", out); if (!busyNow()) render(); }
-    SY.at = Date.now(); localStorage.setItem(SYK, JSON.stringify(SY)); syShow("Synced " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-  } catch (e) { syShow(e.status === 401 ? "Sync key not valid. Paste a new one in More." : "Sync failed, will retry"); }
+    const snap = await myDoc().get(); let remote = null; if (snap.exists) { try { remote = JSON.parse(snap.data().data); } catch (e) {} }
+    const out = takeRemote(remote) || JSON.stringify(S);
+    if (!remote || out !== JSON.stringify(remote)) await myDoc().set({ data: out, mod: S.mod || Date.now(), at: firebase.firestore.FieldValue.serverTimestamp() });
+    syAt = Date.now(); syShow("Saved online " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+  } catch (e) { syShow(navigator.onLine ? "Online save failed, will retry" : "Offline. Will save online later."); }
   syBusy = false;
 }
-function syncSoon() { if (!SY.token) return; clearTimeout(syT); syT = setTimeout(syncNow, 6000); }
-window.syncConnect = async () => {
-  const t = (el("syncKey") || {}).value; if (!t || t.trim().length < 20) { toast("Paste the key first"); return; }
-  SY = { token: t.trim() }; syShow("Connecting…");
-  try {
-    await gh("/user"); const list = await gh("/gists?per_page=100"), hit = list.find(x => x.files && x.files[GFILE] && x.description === GDESC);
-    SY.gist = hit ? hit.id : (await gh("/gists", { method: "POST", body: JSON.stringify({ description: GDESC, public: false, files: { [GFILE]: { content: JSON.stringify(S) } } }) })).id;
-    localStorage.setItem(SYK, JSON.stringify(SY)); await syncNow(true); toast(hit ? "Connected. Progress from your other devices is merged in." : "Connected. This device's progress is now saved online."); render();
-  } catch (e) { SY = {}; localStorage.removeItem(SYK); syShow(""); toast(e.status === 401 ? "Key not valid. Check you copied all of it." : e.status === 403 ? "Key has no gist permission. Make a new one with 'gist' ticked." : "Could not connect. Check internet."); }
+function syncSoon() { if (!ME) return; clearTimeout(syT); syT = setTimeout(syncNow, 4000); }
+function authPaint() {
+  const b = el("authBox"); if (!b) return;
+  b.innerHTML = !FB ? "" : ME ? `<button class="btn sm" onclick="go('more')" title="Signed in. Progress saves online.">${ME.photoURL ? `<img src="${esc(ME.photoURL)}" class="w-5 h-5 rounded-full" referrerpolicy="no-referrer">` : "●"}<span class="hidden sm:inline">Synced</span></button>` : `<button class="btn sm primary" onclick="signIn()">Sign in with Google</button>`;
+}
+window.signIn = async () => {
+  if (!FB) { toast("Sign-in could not load. Check internet."); return; }
+  const pr = new firebase.auth.GoogleAuthProvider();
+  try { await FB.auth.signInWithPopup(pr); }
+  catch (e) { if (["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/cancelled-popup-request"].includes(e.code)) { try { await FB.auth.signInWithRedirect(pr); } catch (e2) { toast("Sign-in failed: " + (e2.code || e2.message)); } } else if (e.code !== "auth/popup-closed-by-user") toast("Sign-in failed: " + (e.code || e.message)); }
 };
-window.syncOff = () => { SY = {}; localStorage.removeItem(SYK); syShow("Saved in this browser"); render(); };
+window.signOut = async () => { if (!FB) return; if (syUnsub) { syUnsub(); syUnsub = null; } await FB.auth.signOut(); syShow("Saved in this browser"); render(); };
+function fbStart() {
+  if (!window.firebase || FB) return;
+  try { firebase.initializeApp(FB_CFG); FB = { auth: firebase.auth(), db: firebase.firestore() }; } catch (e) { return; }
+  FB.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+  FB.auth.getRedirectResult().catch(() => {});
+  FB.auth.onAuthStateChanged(async u => {
+    ME = u; authPaint(); if (syUnsub) { syUnsub(); syUnsub = null; }
+    if (!u) return; await syncNow(); if (view === "more") render();
+    syUnsub = myDoc().onSnapshot(sn => { if (!sn.exists || sn.metadata.hasPendingWrites) return; try { takeRemote(JSON.parse(sn.data().data)); } catch (e) {} }, () => {});
+    if (!S.name && u.displayName) { S.name = u.displayName.split(" ")[0]; save(); }
+  });
+  authPaint();
+}
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
 setInterval(() => syncNow(), 120000);
 if ("serviceWorker" in navigator && location.protocol !== "file:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
@@ -1146,18 +1167,16 @@ const tbtn = (k, dest) => bt && bt.key === k ? `<button class="btn primary" oncl
 const fmtH = m => m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m + " min";
 function vMore() {
   const b = (v, t, d) => `<button class="btn w-full !justify-start !py-3 mb-2 text-left" onclick="go('${v}')"><span><b>${t}</b><br><span class="dim text-[13px] font-normal">${d}</span></span></button>`;
-  const ago = SY.at ? Math.round((Date.now() - SY.at) / 60000) : null;
   return `<div class="card !border-accent"><b>Same progress on all your devices</b>
-    ${SY.gist ? `<div class="mt-1"><span class="good font-semibold">✓ Sync is on for this device.</span> <span id="syncMsg" class="dim text-[13px]">${ago === null ? "" : ago < 1 ? "Synced just now" : "Synced " + ago + " min ago"}</span></div>
-      <div class="row mt-2"><button class="btn sm primary" onclick="syncNow()">Sync now</button><button class="btn sm" onclick="syncOff()">Turn off on this device</button></div>
-      <div class="dim text-xs mt-1">Turn it on once on each device: Mac Mini, laptop, phone. Same key works on all. Syncs when you open the app, every 2 minutes, and after you practise.</div>`
-    : `<div class="text-[13px] mt-1">Laptop, Mac Mini and phone each keep their own progress until you do this once per device:</div>
-      <ol class="text-[13px] list-decimal pl-5 mt-1 space-y-0.5"><li>Open <a class="underline text-accent" target="_blank" href="https://github.com/settings/tokens/new?scopes=gist&description=Gig%20Coach%20sync">this GitHub page</a> (sign in as you).</li><li>Expiration: choose "No expiration". Keep only "gist" ticked. Press "Generate token".</li><li>Copy the key (starts with ghp_) and paste it here.</li></ol>
-      <div class="row mt-2"><input id="syncKey" type="password" class="flex-1 min-w-[180px]" placeholder="Paste key here" autocomplete="off"><button class="btn primary" onclick="syncConnect()">Turn on sync</button></div>
-      <div class="dim text-xs mt-1">Progress goes into a secret file in your own GitHub account, not to anyone else. Key stays only in this browser. Recordings stay on each device (too large to sync). Use the same key on your phone: save it in your notes, or make a second key there.</div>`}</div>
+    ${ME ? `<div class="mt-1"><span class="good font-semibold">✓ Signed in as ${esc(ME.email || ME.displayName || "you")}.</span> <span id="syncMsg" class="dim text-[13px]">${syAt ? "Saved online " + new Date(syAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span></div>
+      <div class="dim text-[13px] mt-1">Every practice saves online by itself. Sign in with the same Google account on Mac Mini, laptop and phone, and all show the same progress.</div>
+      <div class="row mt-2"><button class="btn sm" onclick="syncNow()">Save online now</button><button class="btn sm" onclick="signOut()">Sign out on this device</button></div>`
+    : `<div class="text-[13px] mt-1">Sign in once on each device with your Google account. Then every practice saves online by itself, and Mac Mini, laptop and phone show the same progress.</div>
+      <div class="row mt-2"><button class="btn primary" onclick="signIn()">Sign in with Google</button></div>
+      <div class="dim text-xs mt-1">Your data is stored privately in your own Firebase project. Only your Google account can read it. Recordings stay on each device (too large).</div>`}</div>
   <div class="card"><b>Use on your phone as an app</b>
     <div class="text-[13px] mt-1"><b>iPhone:</b> open this page in Safari, tap Share, tap "Add to Home Screen".<br><b>Android:</b> open this page in Chrome, tap ⋮ menu, tap "Install app" or "Add to Home screen".</div>
-    <div class="dim text-[13px] mt-1">Turn on sync above, and phone shows same progress as computer.</div></div>
+    <div class="dim text-[13px] mt-1">Sign in above, and phone shows same progress as computer.</div></div>
   <div class="card"><div class="row"><span class="dim text-[13px]">Name shown on score card</span><input class="flex-1 min-w-[140px]" value="${esc(S.name || "")}" placeholder="Your name" onchange="S.name=this.value.trim();save()"></div>
     <div class="row mt-2"><span class="dim text-[13px]">Why me, in one line</span><input class="flex-1 min-w-[220px]" value="${esc(S.why || "")}" placeholder="Warm low voice. Old songs made new." onchange="S.why=this.value.trim();save()"></div>
     <div class="dim text-xs mt-1.5">Shown on top of Today and on every score card. One sentence a stranger can repeat about you. Change it when you find a truer one.</div></div><div class="card"><h2>More</h2>${b("guitar", "Guitar routine", "15 minutes: warm-up, chord changes, rhythm, technique. Barre help. Theory.")}${b("office", "Lyrics by heart", "For phone, away from guitar. No sound.")}${b("tools", "Tuner, metronome, slow-down player", "Small helpers.")}${b("gig", "Gig night", "Big-text song sheets on stage, request list, gig log.")}</div>`;
