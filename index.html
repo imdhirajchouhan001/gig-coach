@@ -894,6 +894,8 @@ function strumWords(r) {
   const dr = r.from && r.to && Math.abs(r.to - r.from) >= Math.max(4, r.from * 0.06) ? (r.to > r.from ? ` You sped up from ${r.from} to ${r.to} bpm.` : ` You slowed down from ${r.from} to ${r.to} bpm.`) : " Speed stayed the same start to end.";
   return `Strumming: ${v}. ${r.steady}% of strums landed on the beat. Speed about ${r.bpm} bpm.${dr}`;
 }
+/* counts how much of practice time the mic heard a voice, for the accuracy breakdown */
+listeners.add(m => { if (!(pa || ls || rz || vc)) return; const d = today(); S.days[d] = S.days[d] || {}; const h = S.days[d].hear = S.days[d].hear || { t: 0, h: 0 }; h.t++; if (m !== null) h.h++; });
 /* ---------- play and sing (guitar + voice together) ---------- */
 let pa = null, paLast = null;
 const chordPcs = n => { const r = pcOf(n); return r < 0 ? [] : [r, (r + (/^[A-G][#b♯♭]?m(?!aj)/.test(n) ? 3 : 4)) % 12, (r + 7) % 12]; };
@@ -901,7 +903,7 @@ window.paStart = async () => {
   if (pa) return paStop();
   if (!micOn) { await micToggle(); if (!micOn) return; }
   const s = cur(), sound = songChords(s).map(x => tr1(x, s.keyShift || 0, true));
-  pa = { t0: Date.now(), sound, pcs: new Set(sound.flatMap(chordPcs)), cf: 0, ch: 0, heard: "–", frames: [], chunks: [], speed: pa_speed };
+  pa = { t0: Date.now(), sound, pcs: new Set(sound.flatMap(chordPcs)), cf: 0, ch: 0, heard: "–", frames: [], chunks: [], speed: pa_speed, nt: 0, nh: 0 };
   try { pa.rec = new MediaRecorder(micStream); pa.rec.ondataavailable = e => pa && pa.chunks.push(e.data); pa.rec.start(1000); } catch (e) { pa.rec = null; }
   pa.t = setInterval(paTick, 200); render();
   const box = el("paSheet"); if (box) box.scrollTop = 0;
@@ -917,14 +919,14 @@ function paTick() {
     <span><span class="dim text-xs">RIGHT NOTES</span><br><b class="text-xl ${inKey === null ? "" : inKey >= 80 ? "good" : "warn"}">${inKey === null ? "–" : inKey + "%"}</b></span>`;
 }
 listeners.add(m => {
-  if (!pa) return; const h = el("paHear"); if (m === null) { if (h) { h.textContent = "Voice: I cannot hear you."; h.className = "dim"; } return; }
+  if (!pa) return; pa.nt++; if (m !== null) pa.nh++; const h = el("paHear"); if (m === null) { if (h) { h.textContent = "Voice: I cannot hear you."; h.className = "dim"; } return; }
   pa.frames.push(m); if (!h) return; const r = Math.round(m), pc = ((r % 12) + 12) % 12, off = m - r;
   if (pa.pcs.has(pc)) { const fine = Math.abs(off) <= 0.3; h.textContent = fine ? "Voice: ✓ Right. " + midiName(r) + " fits this song." : "Voice: " + midiName(r) + " fits, but slightly " + (off > 0 ? "too high." : "too low."); h.className = fine ? "good font-semibold" : "warn font-semibold"; }
   else { const up = pa.pcs.has((pc + 1) % 12), dn = pa.pcs.has((pc + 11) % 12); h.textContent = "Voice: ✗ " + midiName(r) + " is not in this song. " + (up && !dn ? "You are too low: go up to " + midiName(r + 1) + "." : dn && !up ? "You are too high: go down to " + midiName(r - 1) + "." : "Right notes near you: " + midiName(r - 1) + " or " + midiName(r + 1) + "."); h.className = "bad font-semibold"; }
 });
 function paStop() {
   clearInterval(pa.t); const s = cur(), sec = Math.round((Date.now() - pa.t0) / 1000), fr = pa.frames;
-  const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: fr.length >= 50 ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null };
+  const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: fr.length >= 50 ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null, heard: pa.nt >= 50 ? Math.round(pa.nh / pa.nt * 100) : null };
   const rec = pa.rec, chunks = pa.chunks; pa = null; paLast = { id: s.id, res, url: null };
   if (rec) { rec.onstop = async () => { const b = new Blob(chunks, { type: rec.mimeType }); paLast.url = URL.createObjectURL(b); if (sec >= 30) recPut(res.k, b); render(); if (sec >= 30) { const r = await strumAnalyse(b); if (r) { res.strum = r.steady; res.bpm = r.bpm; res.bpmFrom = r.from; res.bpmTo = r.to; save(); } if (resCard && resCard.title === "Recording · " + esc(s.title)) { resCard.note = strumWords(r) + " " + resCard.note; render(); } } }; rec.stop(); }
   if (sec >= 30) { s.plays = s.plays || []; s.plays.push(res); save(); }
@@ -1006,6 +1008,23 @@ function weekBars() {
 }
 const twoBig = d => { const m = dayMin(d), a = dayAcc(d); return `<div class="grid grid-cols-2 gap-4"><div><div class="dim text-xs">TIME TODAY</div><div class="big">${fmtH(m)}</div><div class="h-2.5 rounded-full bg-panel2 overflow-hidden mt-1"><div class="h-full rounded-full ${m >= DAYMIN ? "bg-good" : "bg-accent"}" style="width:${Math.min(100, m / DAYMIN * 100)}%"></div></div><div class="dim text-[13px] mt-1">must do ${DAYH} · ${fmtH(Math.max(0, DAYMIN - m))} left</div></div>
   <div><div class="dim text-xs">ACCURACY TODAY</div><div class="big ${accCls(a)}">${a === null ? "–" : a + "%"}</div><div class="h-2.5 rounded-full bg-panel2 overflow-hidden mt-1"><div class="h-full rounded-full ${a !== null && a >= 70 ? "bg-good" : "bg-accent"}" style="width:${a || 0}%"></div></div><div class="dim text-[13px] mt-1">goal 70% · how right your notes and chords were</div></div></div>`; };
+function accBreak(d) {
+  const av = a => { const v = a.filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null; };
+  const c = lastCheck(d), q = dayStats(d), les = av((S.lessons || []).filter(x => x.d === d).map(x => x.acc));
+  const songs = S.songs.map(s => ({ s, p: (s.plays || []).filter(p => p.d === d) })).filter(x => x.p.length);
+  const all = songs.flatMap(x => x.p), voice = av([c ? c.inTune : null, les, q.rs, q.ky]), gtr = q.ch, strum = av(all.map(p => p.strum));
+  const h = (S.days[d] || {}).hear, miss = h && h.t >= 100 ? 100 - Math.round(h.h / h.t * 100) : null;
+  if (voice === null && gtr === null && miss === null) return "";
+  const pc = (v, goal = 70) => v === null || v === undefined ? '<span class="dim">–</span>' : `<b class="${v >= goal ? "good" : v >= 50 ? "warn" : "bad"}">${v}%</b>`;
+  const line = (k, v, t, goal) => `<div class="flex justify-between gap-3 py-1 border-b border-line"><span>${k}<span class="dim text-xs block">${t}</span></span><span class="text-lg">${pc(v, goal)}</span></div>`;
+  const parts = [["Voice test", c ? c.inTune : null], ["Voice lesson", les], ["Sa Re Ga", q.rs], ["Songs", q.ky]].filter(x => x[1] !== null).map(x => x[0] + " " + x[1] + "%").join(" · ");
+  return `<div class="mt-4"><div class="dim text-xs mb-1">ACCURACY BREAKDOWN TODAY</div>
+    ${line("Voice right", voice, parts || "no singing scored yet")}
+    ${miss === null ? "" : `<div class="flex justify-between gap-3 py-1 border-b border-line"><span>Voice not heard<span class="dim text-xs block">share of practice time with no voice heard: quiet parts, breaths, or mic missed you. Not counted in accuracy.</span></span><span class="text-lg"><b class="${miss <= 30 ? "good" : miss <= 50 ? "warn" : "bad"}">${miss}%</b></span></div>`}
+    ${line("Guitar chords right", gtr, "chords heard that belong to the song")}
+    ${line("Strumming on the beat", strum, "strums within 0.04 s of the beat", 80)}
+    ${songs.length ? `<div class="dim text-xs mt-3 mb-1">SONGS SUNG TODAY</div><div class="overflow-x-auto"><table class="w-full text-[13px]"><tr class="dim text-left"><th class="font-normal py-1">Song</th><th class="font-normal">Time</th><th class="font-normal">Voice</th><th class="font-normal">Not heard</th><th class="font-normal">Chords</th><th class="font-normal">Strum</th></tr>${songs.map(({ s, p }) => { const hd = av(p.map(x => x.heard)); return `<tr class="border-t border-line"><td class="py-1 pr-2">${esc(s.title)}${p.length > 1 ? ` <span class="dim">×${p.length}</span>` : ""}</td><td>${fmt(p.reduce((a, x) => a + (x.sec || 0), 0))}</td><td>${pc(av(p.map(x => x.key)))}</td><td>${hd === null ? '<span class="dim">–</span>' : 100 - hd + "%"}</td><td>${pc(av(p.map(x => x.chord)))}</td><td>${pc(av(p.map(x => x.strum)), 80)}</td></tr>`; }).join("")}</table></div>` : ""}</div>`;
+}
 const whyLine = () => `<div class="text-accent font-semibold">${esc(S.why || "Warm low voice. Old songs made new.")} <span class="dim font-normal">· Stage ${S.gigs.length + 1} of 40</span></div>`;
 let resCard = null;
 function showScore(title, score, note) { resCard = { title, score, note }; render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
@@ -1195,7 +1214,7 @@ function vToday() {
     songs: () => `${nosheet ? `<span class="warn">No song has a sheet yet. Open one and paste it.</span>` : ""}${songs.map(q => `<button class="btn" onclick="open_('${q.id}')">${esc(q.title)}${q.sheet.trim() ? "" : ' <span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button>`,
     review: () => tbtn("review", "takes"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
   };
-  return `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${weekBars()}</div>
+  return `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${accBreak(d)}${weekBars()}</div>
   <div class="card !py-1"><div class="row justify-end dim text-xs pt-2"><span>bar = time done of time you must do · accuracy = how right you were</span></div>${BLOCKS.map((b, i) => { const sec = blockSec(d, b[0]), done = sec >= b[2] * 60, on = next && next[0] === b[0], open = openStep ? openStep === b[0] : on, run = bt && bt.key === b[0];
     return `<div class="border-b border-line last:border-0 py-3"><div class="row cursor-pointer" onclick="step_('${b[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${done ? "bg-good text-stage" : on ? "bg-accent text-onaccent" : "bg-panel2"}">${done ? "✓" : i + 1}</span>
        <div class="flex-1 min-w-0"><b>${b[1]}</b>${stepMeter(d, b[0])}${open ? `<div class="dim text-[13px] mt-1.5">${b[3]}</div>` : ""}</div></div>
