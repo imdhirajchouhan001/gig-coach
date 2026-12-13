@@ -206,7 +206,7 @@ async function load() {
   if (!S || !S.songs) S = fresh();
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
-  volPaint(); render(); fbStart(); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  volPaint(); render(); fbStart(); setTimeout(strumBackfill, 3000); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   try { const r = await fetch("refs.json"); if (r.ok) { BUILT = await r.json(); if (view === "lesson") lsPaint(); } } catch (e) {}
 }
 let saveT = null, hasServer = false;
@@ -887,6 +887,16 @@ function strumCore(x, sr) {
 }
 async function strumAnalyse(blob) {
   try { const c = new OfflineAudioContext(1, 1, 44100), ab = await c.decodeAudioData(await blob.arrayBuffer()); const x = ab.getChannelData(0); return strumCore(x, ab.sampleRate); } catch (e) { return null; }
+}
+/* recordings made before the strum check existed: score them from the saved audio on this device, last 14 days */
+async function strumBackfill() {
+  const from = addDays(today(), -13); let n = 0;
+  for (const s of S.songs) for (const p of (s.plays || [])) {
+    if (p.strum !== undefined || !p.k || p.d < from) continue;
+    const b = await recGet(p.k).catch(() => null); if (!b) continue;
+    const r = await strumAnalyse(b); p.strum = r ? r.steady : null; if (r) { p.bpm = r.bpm; p.bpmFrom = r.from; p.bpmTo = r.to; } n++;
+  }
+  if (n) { save(); if (!pa && !ls && !rz && !vc) render(); }
 }
 function strumWords(r) {
   if (!r) return "Strumming: not enough strums heard to check.";
