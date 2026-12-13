@@ -801,6 +801,18 @@ function chordList(sheet) {
 }
 const simp = c => { const m = c.match(/^([A-G][#b♯♭]?)(.*)$/); return m ? m[1] + (/^dim/.test(m[2]) ? "dim" : /^m(?!aj)/.test(m[2]) ? "m" : "") : c; };
 const tr1 = (c, n, simple) => { const t = trans(c + " ", n).trim(); return simple ? simp(t) : t; };
+/* pasted sheets that write chords inside the words, like "Word (Am) word": turn each into a chord line above a lyric line */
+function inlineToSheet(text) {
+  const re = /[(\[]([A-G][#b♯♭]?(?:maj7|maj|min|m7|m|dim|aug|sus2|sus4|sus|add9|7|9|6)?(?:\/[A-G][#b♯♭]?)?)[)\]]/g;
+  return text.split("\n").map(l => {
+    if (!re.test(l)) return l; re.lastIndex = 0; if (isChordLine(l)) return l.replace(/[()\[\]]/g, " ").replace(/\s+/g, " ").trim();
+    let ch = "", ly = "", last = 0, m;
+    const seg = t => (ly === "" || / $/.test(ly)) ? t.replace(/^ /, "") : t;
+    while ((m = re.exec(l))) { ly += seg(l.slice(last, m.index)); last = m.index + m[0].length; const at = Math.max(ly.length, ch.length ? ch.length + 1 : 0); ly = ly.padEnd(at); ch = ch.padEnd(at) + m[1]; }
+    ly += seg(l.slice(last)); ly = ly.replace(/\s+$/, ""); return ly.trim() ? ch + "\n" + ly : ch;
+  }).join("\n");
+}
+window.sheetPaste = ta => setTimeout(() => { const v = inlineToSheet(ta.value); if (v !== ta.value) { ta.value = v; toast("Chords put above the words"); } typeSave("sheet", ta.value); }, 0);
 function sheetHTML(sheet, n, simple) {
   const line = l => simple ? trans(l, n).replace(/\S+/g, t => CHTOK.test(t) ? simp(t).padEnd(t.length) : t) : trans(l, n);
   return sheet.split("\n").map(l => isChordLine(l) ? `<span class="text-accent font-bold">${esc(line(l))}</span>` : esc(l.replace(/\[([^\]]+)\]/g, (m, c) => CHTOK.test(c) ? "[" + tr1(c, n, simple) + "]" : m))).join("\n");
@@ -1277,7 +1289,7 @@ function vSong() {
   const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div>
     <div class="mt-3"><div class="dim text-[13px] mb-1">Sing songs with guitar · today</div>${clockBox("songs")}</div></div>`;
-  const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" oninput="typeSave('sheet',this.value)" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="typeFlush();fld('sheet',el('sheetTa').value);toast('Saved')">Save lyrics and chords</button><span id="typeState" class="dim text-[13px]">Saves by itself while you type.</span></div>`;
+  const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" oninput="typeSave('sheet',this.value)" onpaste="sheetPaste(this)" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="typeFlush();fld('sheet',el('sheetTa').value);toast('Saved')">Save lyrics and chords</button><span id="typeState" class="dim text-[13px]">Saves by itself while you type.</span></div>`;
   if (!s.sheet.trim()) return head + svCard(s) + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
     <div class="row mb-3"><a class="btn primary" target="_blank" href="https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(s.title)}">Find chords</a><span class="dim text-[13px]">Tool cannot copy lyrics itself: lyrics are copyrighted and chord sites block robots.</span></div>${sheetBox}</div>`;
