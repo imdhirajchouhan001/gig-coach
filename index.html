@@ -641,7 +641,7 @@ const didSongs = d => S.songs.some(s => s.runs.some(r => r.d === d) || s.takes.s
 const didLyric = d => S.songs.some(s => s.recalls.some(r => r.d === d));
 const BLOCKS = [
   ["check", "Voice test", 2, "Sing for 1 minute. Get today's voice score."],
-  ["voice", "Voice lesson: 3 videos", 40, "Three Jacobs Vocal Academy videos play here. Sing along; tool scores you."],
+  ["voice", "Voice lesson: Jacobs Vocal Academy videos", 40, "Daily 3 videos or your quiet warm ups playlist. Sing along; tool scores you."],
   ["riyaz", "Sa Re Ga with tabla", 30, "Harmonium plays a note, you sing same note. This fixes wrong notes."],
   ["songs", "Live practice: sing songs with guitar", 120, "Open a song. Words and chords move up by themselves. Press record, play and sing. Listen to your recording right after. Tomorrow, play yesterday's recording first, then beat it."],
   ["reels", "Reels practice: sing raw with original song", 48, "Voice only, no guitar. Open a song in Reels practice (top of Songs page), press play and sing with the singer. Tool scores your voice against the singer."]
@@ -1502,11 +1502,23 @@ window.fld = (k, v) => { cur()[k] = v; cur().mod = Date.now(); save(); if (k !==
 const _render0 = () => { if (cc) ccPaint(); };
 
 /* ---------- lesson videos (YouTube player inside the page) ---------- */
-const LESSONS = [
+const LSETS = { daily: { name: "Daily 3 videos", list: [
   ["ck1pzgy07ZU", "10 Minute Vocal Warm Up", 611, "Wakes voice up gently before hard work. Piano only: hum or sing along with it."],
   ["1H1DyqzJkDE", "Daily Vocal Exercises For Beginners", 1075, "Guided daily routine with a voice to follow, so you know what to sing. Builds exact notes, your biggest gap (46%, goal 70%)."],
   ["POy09B_r-34", "Daily Mixed Voice Vocal Exercises For Singers", 618, "For your break area, C4 to E4, where your voice turns thin or pressed. This version has a voice to follow."]
-];
+] }, quiet: { name: "Quiet warm ups playlist", src: "PLQxvBYl5PtrU", list: [
+  ["w7xeRmqPRW4", "10 Minute Quiet Vocal Warm Up", 596, "Quiet warm up. Soft singing, easy on the voice."],
+  ["SpRLhvGmA0o", "Diaphragmatic Breathing Exercise (S)", 78, "Breathing from the belly, on an S sound."],
+  ["2qfu9KS079Y", "Diaphragmatic Breathing Exercise (F)", 77, "Breathing from the belly, on an F sound."],
+  ["lkafGXKZ-Z8", "Diaphragmatic Breathing Exercise (TH)", 78, "Breathing from the belly, on a TH sound."],
+  ["QdBXLJHViUE", "Diaphragmatic Breathing Exercise (SH)", 78, "Breathing from the belly, on an SH sound."],
+  ["bTzs2tk-61E", "Daily Quiet Singing Exercises", 307, "Quiet singing exercises for every day."],
+  ["qlHOzfaG4pk", "8 Minute Quiet Vocal Warm Up", 482, "Quiet warm up, 8 minutes."],
+  ["N2As_VwUWxg", "5 Minute Quiet Vocal Warm Up", 318, "Quiet warm up, 5 minutes."]
+] } };
+let LESSONS = (LSETS[(typeof S !== "undefined" && S && S.lsSet) || "daily"] || LSETS.daily).list;
+const lsSetKey = () => (S.lsSet && LSETS[S.lsSet]) ? S.lsSet : "daily";
+window.lsSetPick = k => { if (!LSETS[k] || (ls && ls.learn)) return; if (ls) lsCommit(); S.lsSet = k; save(); LESSONS = LSETS[k].list; ls = null; lsPlayer = null; lsPick = null; render(); };
 let ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
 const STEP = 0.5, med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
 const pcDiff = (a, b) => { let d = (a - b) % 12; if (d > 6) d -= 12; if (d < -6) d += 12; return d; };
@@ -1555,7 +1567,7 @@ function lsState(st) {
 }
 function lsPaint() {
   const b = el("lsBtn"), h = el("lsHear"); if (b) b.textContent = ls && ls.t0 ? "⏸ Pause" : "▶ Microphone on and play";
-  lsMapPaint(); const lb = el("learnBox"); if (lb) { const todo = learnTodo(); lb.innerHTML = ls && ls.learn ? `<b class="text-accent">Learning video ${ls.i + 1} of 3 at double speed: ${esc(LESSONS[ls.i][1])}.</b> Keep this tab open. No singing needed. You can leave the computer.` : todo.length ? `<div class="row justify-between"><span><b>Teach tool all ${todo.length} video${todo.length > 1 ? "s" : ""} at once</b><span class="dim text-xs block">One click, then videos play by themselves at double speed (about ${Math.round(todo.reduce((a, k) => a + LESSONS[k][2], 0) / 120)} min). Tool learns every note. Do once.</span></span><button class="btn primary" onclick="learnAll()">Learn all videos</button></div>` : '<span class="good font-semibold">✓ Tool knows the notes of all 3 videos.</span>'; }
+  lsMapPaint(); const lb = el("learnBox"); if (lb) { const todo = learnTodo(); lb.innerHTML = ls && ls.learn ? `<b class="text-accent">Learning video ${ls.i + 1} of ${LESSONS.length} at double speed: ${esc(LESSONS[ls.i][1])}.</b> Keep this tab open. No singing needed. You can leave the computer.` : todo.length ? `<div class="row justify-between"><span><b>Teach tool all ${todo.length} video${todo.length > 1 ? "s" : ""} at once</b><span class="dim text-xs block">One click, then videos play by themselves at double speed (about ${Math.round(todo.reduce((a, k) => a + LESSONS[k][2], 0) / 120)} min). Tool learns every note. Do once.</span></span><button class="btn primary" onclick="learnAll()">Learn all videos</button></div>` : '<span class="good font-semibold">✓ Tool knows the notes of all 3 videos.</span>'; }
   const cb = el("capBtn"), cs = el("capState"), id = ls ? LESSONS[ls.i][0] : null;
   if (cb) cb.textContent = cap ? "Stop hearing video" : "Let tool hear this video";
   const cf = el("capFull"), cd = el("capDone"); if (cf && cd && id && !capMsg) { const known = refKnown(id) >= 80 && !cap; if (known && !cf.dataset.open) { cf.classList.add("hidden"); cd.classList.remove("hidden"); } }
@@ -1573,13 +1585,13 @@ const learnTodo = () => LESSONS.map((_, k) => k).filter(k => refKnown(LESSONS[k]
 window.learnAll = async () => {
   if (!lsPlayer || !lsPlayer.loadVideoById) { toast("Video is still loading. Try again in a moment."); return; }
   if (!cap) await capToggle(); if (!cap) return;
-  const todo = learnTodo(); if (!todo.length) { toast("All 3 videos are already learned."); return; }
+  const todo = learnTodo(); if (!todo.length) { toast("All " + LESSONS.length + " videos are already learned."); return; }
   if (ls && ls.t0) lsCommit(); ls = { i: todo[0], frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, learn: true };
   lsPlayer.loadVideoById(LESSONS[todo[0]][0]); lsPaint();
 };
 function learnNext() {
   refSave(); save(); const done = ls.i, todo = learnTodo().filter(k => k !== done);
-  if (!todo.length) { capStop(); ls = null; lsPlayer = null; lsPick = null; toast("All 3 videos learned. Accuracy now checks you against them."); render(); return; }
+  if (!todo.length) { capStop(); ls = null; lsPlayer = null; lsPick = null; toast("All " + LESSONS.length + " videos learned. Accuracy now checks you against them."); render(); return; }
   ls = { i: todo[0], frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, learn: true };
   lsPlayer.loadVideoById(LESSONS[todo[0]][0]); lsPaint();
 }
@@ -1612,9 +1624,9 @@ listeners.add(m => {
   if (++ls.n % 25 === 0) { lsMapPaint(); if (e) { const a = ls.tot >= 25 ? Math.round(ls.ok / ls.tot * 100) : ls.n % 125 === 0 ? (analyse(ls.frames) || {}).inTune : undefined; if (a !== undefined && a !== null) { e.textContent = a + "%"; e.className = "text-2xl font-bold " + accCls(a); } } }
 });
 function vLesson() {
-  const i = lsIdx(), L = LESSONS[i], tot = LESSONS.reduce((a, x) => a + x[2], 0);
+  LESSONS = LSETS[lsSetKey()].list; if (lsPick !== null && lsPick >= LESSONS.length) lsPick = null; const i = lsIdx(), L = LESSONS[i], tot = LESSONS.reduce((a, x) => a + x[2], 0);
   return `<div class="card"><div class="row justify-between"><h2 class="m-0">Voice lesson · ${Math.round(tot / 60)} minutes</h2><button class="btn sm" onclick="go('today')">Back to Today</button></div>
-    <div class="dim text-[13px] mb-3">Same 3 videos every day, in this order. Do all 3. Sing along; tool listens and scores you.</div>${clockBox("voice")}</div>
+    <div class="row mb-2">${Object.keys(LSETS).map(k => `<button class="btn sm ${k === lsSetKey() ? "primary" : ""}" onclick="lsSetPick('${k}')">${LSETS[k].name} · ${Math.round(LSETS[k].list.reduce((a, x) => a + x[2], 0) / 60)} min</button>`).join("")}</div><div class="dim text-[13px] mb-3">Same ${LESSONS.length} videos, in this order. Do all ${LESSONS.length}. Sing along; tool listens and scores you.</div>${clockBox("voice")}</div>
   <div class="card"><div class="row justify-between"><b>Video ${i + 1} of ${LESSONS.length}: ${esc(L[1])}</b><span class="dim text-[13px]">${fmt(L[2])}</span></div><div class="dim text-[13px] mb-2">Why this one: ${L[3]}</div>
     <div class="w-full aspect-video rounded-lg overflow-hidden bg-panel2"><div id="ytBox"></div></div>
     <div class="row mt-3"><button class="btn primary" id="lsBtn" onclick="lsToggle()">▶ Microphone on and play</button><button class="btn" onclick="lsFinish()">Finish and get score</button>
@@ -1625,10 +1637,10 @@ function vLesson() {
     <div id="capDone" class="hidden mt-3 text-[13px]"><span class="good font-semibold">✓ Tool knows this video's notes.</span> Your singing is checked against them. <a class="underline cursor-pointer dim" onclick="el('capFull').classList.remove('hidden');el('capDone').classList.add('hidden')">Learn again</a></div>
     <div id="capFull" class="mt-3 p-3 rounded-lg bg-panel2"><div class="row justify-between"><b>Check my notes against this video</b><button class="btn sm" id="capBtn" onclick="capToggle()">Let tool hear this video</button></div>
       <div id="capState" class="text-[13px] mt-1"></div>
-      <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all 3 videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
+      <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
     <div class="dim text-xs mt-2">Stop if throat hurts or voice strains on high notes. Skip notes above your comfortable range.</div></div>
-  <div class="card"><h2>Today's 3 videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (dn.acc === null ? "done, no score" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
-    <div class="dim text-xs mt-2">Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps. Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
+  <div class="card"><h2>Today's ${LESSONS.length} videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (dn.acc === null ? "done, no score" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
+    <div class="dim text-xs mt-2">${lsSetKey() === "quiet" ? 'Videos: Jacobs Vocal Academy on YouTube, your "Quiet Vocal Warm Ups" playlist, in playlist order. Notes under each video come from its title only.' : 'Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps.'} Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
 }
 function improveList(d) {
   const q = dayStats(d), c = lastCheck(d), out = [], y = addDays(d, -1), ya = dayAcc(y), a = dayAcc(d);
