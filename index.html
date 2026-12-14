@@ -1584,7 +1584,7 @@ const LSETS = { mix: { name: "Unique mix", list: [
 let LESSONS = LSETS.mix.list;
 const lsSetKey = () => (S.lsSet && LSETS[S.lsSet]) ? S.lsSet : "mix";
 window.lsSetPick = k => { if (!LSETS[k] || (ls && ls.learn)) return; if (ls) lsCommit(); S.lsSet = k; save(); LESSONS = LSETS[k].list; ls = null; lsPlayer = null; lsPick = null; render(); };
-let ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
+let lsAuto = false, ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
 const STEP = 0.5, med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
 const pcDiff = (a, b) => { let d = (a - b) % 12; if (d > 6) d -= 12; if (d < -6) d += 12; return d; };
 const lsTime = () => { try { return lsPlayer && lsPlayer.getCurrentTime ? lsPlayer.getCurrentTime() : null; } catch (e) { return null; } };
@@ -1628,7 +1628,7 @@ function lsState(st) {
   if (ls.learn) { if (st === 1 && lsPlayer.getPlaybackRate && lsPlayer.getPlaybackRate() !== 2) lsPlayer.setPlaybackRate(2); if (st === 0) learnNext(); lsPaint(); return; }
   if (st === 1) { if (!ls.t0) ls.t0 = Date.now(); if (!micOn) micToggle().then(lsPaint); }
   else if (st === 2 || st === 0) lsCommit();
-  if (st === 0) lsFinish(); else lsPaint();
+  if (st === 0) lsFinish(true); else lsPaint();
 }
 function lsPaint() {
   const b = el("lsBtn"), h = el("lsHear"); if (b) b.textContent = ls && ls.t0 ? "⏸ Pause" : "▶ Microphone on and play";
@@ -1640,10 +1640,13 @@ function lsPaint() {
   if (h && !(ls && ls.t0)) { h.textContent = micErr ? "Microphone is blocked. Video plays, but no score." : "Best with headphones. On speaker, tool removes video sound from microphone, but not perfectly."; h.className = micErr ? "bad" : "dim"; }
 }
 window.lsToggle = async () => { if (!lsPlayer || !lsPlayer.playVideo) { toast("Video is still loading. Or press play on video itself."); return; } if (ls && ls.t0) { lsPlayer.pauseVideo(); return; } if (!micOn) await micToggle(); lsPlayer.playVideo(); lsPaint(); };
-window.lsFinish = () => {
+window.lsFinish = ended => {
   if (!ls) return; lsCommit(); const L = LESSONS[ls.i], a = analyse(ls.frames), match = ls.tot >= 50, acc = match ? Math.round(ls.ok / ls.tot * 100) : a && a.inTune !== null ? a.inTune : null, sec = ls.sec, hi = ls.hi, lo = ls.lo, tot = ls.tot;
-  if (sec < 60) { toast("Less than 1 minute done. Not saved."); return; }
-  S.lessons = S.lessons || []; S.lessons.push({ d: today(), v: L[0], sec, acc, m: match ? 1 : 0, map: lsMapArr(ls.seg, L[2]) }); save(); ls = null; lsPlayer = null; lsPick = null;
+  if (sec < 60) { const nx = ls.i + 1; if (ended && nx < LESSONS.length) { ls = null; lsPlayer = null; lsPick = nx; lsAuto = true; render(); toast("Next video playing."); } else toast("Less than 1 minute done. Not saved."); return; }
+  S.lessons = S.lessons || []; S.lessons.push({ d: today(), v: L[0], sec, acc, m: match ? 1 : 0, map: lsMapArr(ls.seg, L[2]) }); save();
+  const nx = ls.i + 1; ls = null; lsPlayer = null; lsPick = null;
+  /* video ended by itself: go straight on to the next video and play it */
+  if (ended && nx < LESSONS.length) { lsPick = nx; lsAuto = true; render(); toast("Video " + nx + " done" + (acc === null ? "" : ": " + acc + "%") + ". Next video playing."); return; }
   showScore("Lesson: " + L[1], acc, acc === null ? "Time is saved. No score: microphone did not hear enough singing." : (match ? "Checked against video notes. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") : "Video notes not learned yet, so this is only how steady your notes were. ") + (acc >= 70 ? "Goal reached in this lesson." : "Sing softer and listen to piano note first."));
 };
 const learnTodo = () => LESSONS.map((_, k) => k).filter(k => refKnown(LESSONS[k][0]) < 80);
@@ -1663,7 +1666,7 @@ function learnNext() {
 window.lsGo = i => { if (ls) lsCommit(); ls = null; lsPlayer = null; lsPick = i; render(); };
 function lsMount() {
   const i = lsIdx(), id = LESSONS[i][0]; ls = ls && ls.i === i ? ls : { i, frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {} };
-  const make = () => { if (view !== "lesson" || !el("ytBox")) return; lsPlayer = new YT.Player("ytBox", { videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1 }, events: { onStateChange: e => lsState(e.data) } }); };
+  const make = () => { if (view !== "lesson" || !el("ytBox")) return; lsPlayer = new YT.Player("ytBox", { videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, autoplay: lsAuto ? 1 : 0 }, events: { onStateChange: e => lsState(e.data), onReady: e => { if (lsAuto) { lsAuto = false; e.target.playVideo(); } } } }); };
   if (window.YT && YT.Player) make(); else { window.onYouTubeIframeAPIReady = make; if (!el("ytApi")) { const sc = document.createElement("script"); sc.id = "ytApi"; sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); } }
   lsPaint();
 }
