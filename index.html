@@ -641,7 +641,7 @@ const didSongs = d => S.songs.some(s => s.runs.some(r => r.d === d) || s.takes.s
 const didLyric = d => S.songs.some(s => s.recalls.some(r => r.d === d));
 const BLOCKS = [
   ["check", "Voice test", 2, "Sing for 1 minute. Get today's voice score."],
-  ["voice", "Voice lesson: Jacobs Vocal Academy videos", 40, "Daily 3 videos or one of your warm up playlists. Sing along; tool scores you."],
+  ["voice", "Voice lesson: Jacobs Vocal Academy videos", 48, "Unique mix of your Jacobs Vocal Academy videos, 48 minutes. Sing along; tool scores you."],
   ["riyaz", "Sa Re Ga with tabla", 30, "Harmonium plays a note, you sing same note. This fixes wrong notes."],
   ["songs", "Live practice: sing songs with guitar", 120, "Open a song. Words and chords move up by themselves. Press record, play and sing. Listen to your recording right after. Tomorrow, play yesterday's recording first, then beat it."],
   ["reels", "Reels practice: sing raw with original song", 48, "Voice only, no guitar. Open a song in Reels practice (top of Songs page), press play and sing with the singer. Tool scores your voice against the singer."]
@@ -665,7 +665,7 @@ setInterval(() => { document.querySelectorAll("[data-clock]").forEach(e => e.inn
 function streak() { let d = today(), n = 0; if (!kept(d)) d = addDays(d, -1); while (kept(d)) { n++; d = addDays(d, -1); } return n; }
 function gate() {
   const d7 = [...Array(7)].map((_, i) => addDays(today(), -i)), L = lv(), miss = [];
-  const full = d7.filter(d => dayMin(d) >= 240).length;
+  const full = d7.filter(d => dayMin(d) >= DAYMIN).length;
   const bd = Math.max(0, ...S.drills.filter(x => d7.includes(x.d) && x.lvl === S.level).map(x => x.score));
   const bc = Math.max(0, ...S.guitar.filter(x => d7.includes(x.d) && x.lvl === S.level).map(x => x.count));
   if (full < 5) miss.push(`${full}/5 days of 4 h or more this week`);
@@ -1502,7 +1502,25 @@ window.fld = (k, v) => { cur()[k] = v; cur().mod = Date.now(); save(); if (k !==
 const _render0 = () => { if (cc) ccPaint(); };
 
 /* ---------- lesson videos (YouTube player inside the page) ---------- */
-const LSETS = { daily: { name: "Daily 3 videos", list: [
+const LSETS = { mix: { name: "Unique mix", list: [
+  ["w7xeRmqPRW4", "10 Minute Quiet Vocal Warm Up", 596, "Start soft: quiet warm up."],
+  ["SpRLhvGmA0o", "Diaphragmatic Breathing Exercise (S)", 78, "Breathing from the belly, on an S sound."],
+  ["RrRAcQ_K3Ww", "Hum Vocal Warm Up #1", 145, "Exercise 1 of 14, humming."],
+  ["Lp9dZm4Gy-Q", "AH Vocal Warm Ups #2", 76, "Exercise 2 of 14, on AH."],
+  ["v9omu8T3-bo", "Hum Vocal Warm Up #3", 95, "Exercise 3 of 14, humming."],
+  ["aa0L95fNx4Y", "AH Vocal Warm Ups #4", 147, "Exercise 4 of 14, on AH."],
+  ["-UmzwOYLfMc", "Hum Vocal Warm Up #5", 146, "Exercise 5 of 14, humming."],
+  ["_M3iMzaEH1g", "AH Vocal Warm Ups #6", 158, "Exercise 6 of 14, on AH."],
+  ["10UX91lIf0Y", "Hum Vocal Warm Up #7", 217, "Exercise 7 of 14, humming."],
+  ["QD8klyI05as", "AH Vocal Warm Ups #8", 147, "Exercise 8 of 14, on AH."],
+  ["SQd6F2RJoc0", "Hum Vocal Warm Up #9", 104, "Exercise 9 of 14, humming."],
+  ["jJ_mPgxOgoQ", "AH Vocal Warm Ups #10", 113, "Exercise 10 of 14, on AH."],
+  ["oZPOdAy5C3o", "Hum Vocal Warm Up #11", 147, "Exercise 11 of 14, humming."],
+  ["GewcOv-Q6tI", "AH Vocal Warm Ups #12", 145, "Exercise 12 of 14, on AH."],
+  ["MCCT7M8YgPs", "Hum Vocal Warm Up #13", 145, "Exercise 13 of 14, humming."],
+  ["DuUId4zmClg", "AH Vocal Warm Ups #14", 106, "Exercise 14 of 14, on AH."],
+  ["bTzs2tk-61E", "Daily Quiet Singing Exercises", 307, "End with quiet singing."]
+] }, daily: { name: "Daily 3 videos", list: [
   ["ck1pzgy07ZU", "10 Minute Vocal Warm Up", 611, "Wakes voice up gently before hard work. Piano only: hum or sing along with it."],
   ["1H1DyqzJkDE", "Daily Vocal Exercises For Beginners", 1075, "Guided daily routine with a voice to follow, so you know what to sing. Builds exact notes, your biggest gap (46%, goal 70%)."],
   ["POy09B_r-34", "Daily Mixed Voice Vocal Exercises For Singers", 618, "For your break area, C4 to E4, where your voice turns thin or pressed. This version has a voice to follow."]
@@ -1560,8 +1578,8 @@ const LSETS = { daily: { name: "Daily 3 videos", list: [
   ["hAdLKL3PVRo", "Hum Vocal Warm Up #20", 191, "Short warm up, humming."],
   ["StX-kaHlEYI", "Hum Vocal Warm Up #21", 332, "Short warm up, humming."]
 ] } };
-let LESSONS = (LSETS[(typeof S !== "undefined" && S && S.lsSet) || "daily"] || LSETS.daily).list;
-const lsSetKey = () => (S.lsSet && LSETS[S.lsSet]) ? S.lsSet : "daily";
+let LESSONS = LSETS.mix.list;
+const lsSetKey = () => (S.lsSet && LSETS[S.lsSet]) ? S.lsSet : "mix";
 window.lsSetPick = k => { if (!LSETS[k] || (ls && ls.learn)) return; if (ls) lsCommit(); S.lsSet = k; save(); LESSONS = LSETS[k].list; ls = null; lsPlayer = null; lsPick = null; render(); };
 let ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
 const STEP = 0.5, med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
@@ -1684,7 +1702,7 @@ function vLesson() {
       <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
     <div class="dim text-xs mt-2">Stop if throat hurts or voice strains on high notes. Skip notes above your comfortable range.</div></div>
   <div class="card"><h2>Today's ${LESSONS.length} videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (dn.acc === null ? "done, no score" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
-    <div class="dim text-xs mt-2">${lsSetKey() !== "daily" ? 'Videos: Jacobs Vocal Academy on YouTube, your playlist "' + LSETS[lsSetKey()].name + '", in playlist order. Notes under each video come from its title only.' : 'Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps.'} Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
+    <div class="dim text-xs mt-2">${lsSetKey() === "mix" ? 'Unique mix: no exercise twice. Quiet warm up, belly breathing, exercises 1 to 14 from your Hum and AH playlists (odd numbers hummed, even on AH), then quiet singing. All Jacobs Vocal Academy. Notes come from titles only.' : lsSetKey() !== "daily" ? 'Videos: Jacobs Vocal Academy on YouTube, your playlist "' + LSETS[lsSetKey()].name + '", in playlist order. Notes under each video come from its title only.' : 'Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps.'} Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
 }
 function improveList(d) {
   const q = dayStats(d), c = lastCheck(d), out = [], y = addDays(d, -1), ya = dayAcc(y), a = dayAcc(d);
