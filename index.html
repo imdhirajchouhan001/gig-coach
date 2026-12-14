@@ -641,7 +641,7 @@ const didSongs = d => S.songs.some(s => s.runs.some(r => r.d === d) || s.takes.s
 const didLyric = d => S.songs.some(s => s.recalls.some(r => r.d === d));
 const BLOCKS = [
   ["check", "Voice test", 2, "Sing for 1 minute. Get today's voice score."],
-  ["voice", "Voice lesson: Jacobs Vocal Academy videos", 40, "Daily 3 videos or your quiet warm ups playlist. Sing along; tool scores you."],
+  ["voice", "Voice lesson: Jacobs Vocal Academy videos", 40, "Daily 3 videos or one of your warm up playlists. Sing along; tool scores you."],
   ["riyaz", "Sa Re Ga with tabla", 30, "Harmonium plays a note, you sing same note. This fixes wrong notes."],
   ["songs", "Live practice: sing songs with guitar", 120, "Open a song. Words and chords move up by themselves. Press record, play and sing. Listen to your recording right after. Tomorrow, play yesterday's recording first, then beat it."],
   ["reels", "Reels practice: sing raw with original song", 48, "Voice only, no guitar. Open a song in Reels practice (top of Songs page), press play and sing with the singer. Tool scores your voice against the singer."]
@@ -1515,6 +1515,50 @@ const LSETS = { daily: { name: "Daily 3 videos", list: [
   ["bTzs2tk-61E", "Daily Quiet Singing Exercises", 307, "Quiet singing exercises for every day."],
   ["qlHOzfaG4pk", "8 Minute Quiet Vocal Warm Up", 482, "Quiet warm up, 8 minutes."],
   ["N2As_VwUWxg", "5 Minute Quiet Vocal Warm Up", 318, "Quiet warm up, 5 minutes."]
+] }, ah: { name: "AH warm ups", src: "PLjumkJUG-60LjgBeHo3xrdan3Zq4K1DU3", list: [
+  ["qmE_FgoU2mw", "AH Vocal Warm Ups #1", 145, "Short warm up on AH."],
+  ["Lp9dZm4Gy-Q", "AH Vocal Warm Ups #2", 76, "Short warm up on AH."],
+  ["SJ6TeBxY6_0", "AH Vocal Warm Ups #3", 95, "Short warm up on AH."],
+  ["aa0L95fNx4Y", "AH Vocal Warm Ups #4", 147, "Short warm up on AH."],
+  ["AsXBQzHK6mY", "AH Vocal Warm Ups #5", 147, "Short warm up on AH."],
+  ["_M3iMzaEH1g", "AH Vocal Warm Ups #6", 158, "Short warm up on AH."],
+  ["aJNRKYXDy_o", "AH Vocal Warm Ups #7", 217, "Short warm up on AH."],
+  ["QD8klyI05as", "AH Vocal Warm Ups #8", 147, "Short warm up on AH."],
+  ["JppkXlYOIe4", "AH Vocal Warm Ups #9", 105, "Short warm up on AH."],
+  ["jJ_mPgxOgoQ", "AH Vocal Warm Ups #10", 113, "Short warm up on AH."],
+  ["YA2d0TTUPUs", "AH Vocal Warm Ups #11", 147, "Short warm up on AH."],
+  ["GewcOv-Q6tI", "AH Vocal Warm Ups #12", 145, "Short warm up on AH."],
+  ["Ka28I5C8zC4", "AH Vocal Warm Ups #13", 145, "Short warm up on AH."],
+  ["DuUId4zmClg", "AH Vocal Warm Ups #14", 106, "Short warm up on AH."],
+  ["P3s2D0mw7_s", "AH Vocal Warm Ups #15", 145, "Short warm up on AH."],
+  ["COg5mSxe7do", "AH Vocal Warm Ups #16", 147, "Short warm up on AH."],
+  ["WYmQ1fwNKXI", "AH Vocal Warm Ups #17", 217, "Short warm up on AH."],
+  ["2EW8PwAqhH8", "AH Vocal Warm Ups #18", 147, "Short warm up on AH."],
+  ["DGv50-vyJRw", "AH Vocal Warm Ups #19", 225, "Short warm up on AH."],
+  ["D8bwykhEZe0", "AH Vocal Warm Ups #20", 191, "Short warm up on AH."],
+  ["99XaGgHw7oo", "AH Vocal Warm Ups #21", 332, "Short warm up on AH."]
+] }, hum: { name: "Hum warm ups", src: "PLjumkJUG-60K9IcJ0eXJFY-l0s-WMtpgN", list: [
+  ["RrRAcQ_K3Ww", "Hum Vocal Warm Up #1", 145, "Short warm up, humming."],
+  ["ZXWd0zdaIyo", "Hum Vocal Warm Up #2", 76, "Short warm up, humming."],
+  ["v9omu8T3-bo", "Hum Vocal Warm Up #3", 95, "Short warm up, humming."],
+  ["-UmzwOYLfMc", "Hum Vocal Warm Up #5", 146, "Short warm up, humming."],
+  ["MJRozo1M_8M", "Hum Vocal Warm Up #4", 144, "Short warm up, humming."],
+  ["U4PTs9Ut2Q0", "Hum Vocal Warm Up #6", 158, "Short warm up, humming."],
+  ["10UX91lIf0Y", "Hum Vocal Warm Up #7", 217, "Short warm up, humming."],
+  ["FafbKoYLf4o", "Hum Vocal Warm Up #8", 147, "Short warm up, humming."],
+  ["SQd6F2RJoc0", "Hum Vocal Warm Up #9", 104, "Short warm up, humming."],
+  ["DZhyWFwY-_4", "Hum Vocal Warm Up #10", 113, "Short warm up, humming."],
+  ["oZPOdAy5C3o", "Hum Vocal Warm Up #11", 147, "Short warm up, humming."],
+  ["cg8SvmS1KQE", "Hum Vocal Warm Up #12", 145, "Short warm up, humming."],
+  ["MCCT7M8YgPs", "Hum Vocal Warm Up #13", 145, "Short warm up, humming."],
+  ["Q5OfWcke7Ig", "Hum Vocal Warm Up #14", 106, "Short warm up, humming."],
+  ["JcHqre327nY", "Hum Vocal Warm Up #15", 145, "Short warm up, humming."],
+  ["IiXlYTMBODU", "Hum Vocal Warm Up #16", 147, "Short warm up, humming."],
+  ["JNsLMXWRMdM", "Hum Vocal Warm Up #17", 217, "Short warm up, humming."],
+  ["KI53cfta2q8", "Hum Vocal Warm Up #18", 147, "Short warm up, humming."],
+  ["ZtxqXBY7KoY", "Hum Vocal Warm Up #19", 225, "Short warm up, humming."],
+  ["hAdLKL3PVRo", "Hum Vocal Warm Up #20", 191, "Short warm up, humming."],
+  ["StX-kaHlEYI", "Hum Vocal Warm Up #21", 332, "Short warm up, humming."]
 ] } };
 let LESSONS = (LSETS[(typeof S !== "undefined" && S && S.lsSet) || "daily"] || LSETS.daily).list;
 const lsSetKey = () => (S.lsSet && LSETS[S.lsSet]) ? S.lsSet : "daily";
@@ -1640,7 +1684,7 @@ function vLesson() {
       <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
     <div class="dim text-xs mt-2">Stop if throat hurts or voice strains on high notes. Skip notes above your comfortable range.</div></div>
   <div class="card"><h2>Today's ${LESSONS.length} videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (dn.acc === null ? "done, no score" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
-    <div class="dim text-xs mt-2">${lsSetKey() === "quiet" ? 'Videos: Jacobs Vocal Academy on YouTube, your "Quiet Vocal Warm Ups" playlist, in playlist order. Notes under each video come from its title only.' : 'Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps.'} Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
+    <div class="dim text-xs mt-2">${lsSetKey() !== "daily" ? 'Videos: Jacobs Vocal Academy on YouTube, your playlist "' + LSETS[lsSetKey()].name + '", in playlist order. Notes under each video come from its title only.' : 'Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps.'} Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
 }
 function improveList(d) {
   const q = dayStats(d), c = lastCheck(d), out = [], y = addDays(d, -1), ya = dayAcc(y), a = dayAcc(d);
