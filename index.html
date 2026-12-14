@@ -238,9 +238,12 @@ function mergeState(a, b) {
 const syShow = t => { const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
 const busyNow = () => rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (sv && (sv.t0 || sv.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
 const myDoc = () => FB.db.collection("users").doc(ME.uid);
+let needRender = false;
+/* new data came in while busy: show it as soon as the page is free */
+setInterval(() => { if (needRender && S && !busyNow()) { needRender = false; render(); } }, 2000);
 function takeRemote(remote) {
   if (!remote || !S) return; const before = JSON.stringify(S), merged = mergeState(S, remote), out = JSON.stringify(merged);
-  if (out !== before) { S = merged; localStorage.setItem("gigcoach", out); if (hasServer) fetch("api/state", { method: "POST", body: out }).catch(() => {}); if (!busyNow()) render(); }
+  if (out !== before) { S = merged; localStorage.setItem("gigcoach", out); if (hasServer) fetch("api/state", { method: "POST", body: out }).catch(() => {}); if (!busyNow()) render(); else needRender = true; }
   return out;
 }
 async function syncNow() {
@@ -1497,7 +1500,7 @@ window.typeSave = (k, v) => { const sg = cur(); if (!sg) return; typeP = { sg, k
 window.typeFlush = () => { clearTimeout(typeT); if (!typeP) return; const { sg, k, v } = typeP; typeP = null; if (sg[k] !== v) { sg[k] = v; sg.mod = Date.now(); save(); } const e = el("typeState"); if (e) e.textContent = "✓ Saved"; };
 addEventListener("pagehide", () => typeFlush());
 /* two Gig Coach tabs open: each takes in what the other saved, so neither overwrites the other */
-addEventListener("storage", e => { if (e.key !== "gigcoach" || !e.newValue) return; try { const o = JSON.parse(e.newValue); if (!o || !Array.isArray(o.songs)) return; typeFlush(); S = mergeState(S, o); if (!pa && !ls && !rz && !vc && !sv && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) render(); } catch (x) {} }); document.addEventListener("visibilitychange", () => { if (document.hidden) typeFlush(); });
+addEventListener("storage", e => { if (e.key !== "gigcoach" || !e.newValue) return; try { const o = JSON.parse(e.newValue); if (!o || !Array.isArray(o.songs)) return; typeFlush(); S = mergeState(S, o); if (!busyNow()) render(); else needRender = true; } catch (x) {} }); document.addEventListener("visibilitychange", () => { if (document.hidden) { typeFlush(); return; } try { const o = JSON.parse(localStorage.getItem("gigcoach") || "null"); if (o && Array.isArray(o.songs) && S) { const b = JSON.stringify(S); S = mergeState(S, o); if (JSON.stringify(S) !== b) { if (!busyNow()) render(); else needRender = true; } } } catch (x) {} if (typeof syncNow === "function") syncNow(); });
 window.fld = (k, v) => { cur()[k] = v; cur().mod = Date.now(); save(); if (k !== "notes") render(); };
 const _render0 = () => { if (cc) ccPaint(); };
 
