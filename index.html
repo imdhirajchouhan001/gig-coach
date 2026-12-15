@@ -132,7 +132,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
     <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples. Voice pitch: SwiftF0 by Lars Nieradzik (MIT).</div>
   </aside>
 </div>
-<script src="coach.js?v=31"></script>
+<script src="coach.js?v=33"></script>
 <script>
 "use strict";
 /* ---------- data ---------- */
@@ -240,7 +240,7 @@ function mergeState(a, b) {
   out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
 }
 const syShow = t => { const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
-const busyNow = () => co || rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (sv && (sv.t0 || sv.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
+const busyNow = () => (view === "lesson" && lsAuto) || (view === "reel" && svAuto) || co || rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (sv && (sv.t0 || sv.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
 const myDoc = () => FB.db.collection("users").doc(ME.uid);
 let needRender = false;
 /* new data came in while busy: show it as soon as the page is free */
@@ -380,32 +380,34 @@ window.__np = { NP, npLoad, npDetect };
    gate = lesson video on speaker: plain microphone, video turned down, and only sound clearly louder than the video counts as you.
    echo = the tool's own instruments on speaker: browser echo removal. */
 const EARS = /head\s?(phone|set)|ear\s?(phone|pod|bud)|airpod|buds|airdopes|rockerz|neckband/i;
-let outEar = false, micBusy = false;
+let outEar = false, micBusy = false, micId = "";
+/* Bluetooth earphones: opening their own microphone turns the sound poor and choppy, so use the computer's microphone */
+const micPick = list => { const a = list.filter(d => d.kind === "audioinput"), d = a.find(x => x.deviceId === "default"); if (!d || !/bluetooth|airpod|buds/i.test(d.label)) return ""; const m = a.find(x => x.deviceId !== "default" && /macbook|built-?in|internal/i.test(x.label) && !/bluetooth/i.test(x.label)); return m ? m.deviceId : ""; };
 const earNow = list => { const o = list.filter(d => d.kind === "audiooutput"), d = o.find(x => x.deviceId === "default") || (o.length === 1 ? o[0] : null); return !!d && EARS.test(d.label); };
-async function outCheck() { try { outEar = S.out === "ear" ? true : S.out === "spk" ? false : earNow(await navigator.mediaDevices.enumerateDevices()); } catch (e) { outEar = S.out === "ear"; } return outEar; }
+async function outCheck() { try { const list = await navigator.mediaDevices.enumerateDevices(); micId = micPick(list); outEar = S.out === "ear" ? true : S.out === "spk" ? false : earNow(list); } catch (e) { outEar = S.out === "ear"; } return outEar; }
 const micWant = () => outEar || S.echo === false ? "ear" : view === "lesson" && ls && !ls.learn && !co ? "gate" : "echo";
 /* loudness in dB of the last 1/8 second, voice band only */
 function npLoud(x) { let lo = 0, hp = 0, e = 0; const n = x.length, a = 0.325, b = 0.031; for (let i = n - 3072; i < n; i++) { lo += a * (x[i] - lo); hp += b * (lo - hp); if (i >= n - 2048) e += (lo - hp) ** 2; } return 10 * Math.log10(e / 2048 + 1e-12); }
-/* Is this sound the video or you? Turn the video to silent for half a second and listen. The sound falls and then comes back = video, so the bar goes above it.
-   The sound stays = you, and it counts for the next 12 seconds. Until this check is passed nothing counts. true = not you. */
-const GT = { bar: -200, at: 0, since: 0, ok: 0, next: 0, test: null, h: [] };
+/* Is this sound the video or you? Turn the video softer (never silent, that sounds like a stop) for under half a second and listen. The sound falls and then comes back = video, so the bar goes above it.
+   The sound stays = you, and it counts for the next 45 seconds, then 90, then 3 minutes, so checks become rare. Until this check is passed nothing counts. true = not you. */
+const GT = { bar: -200, at: 0, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, me: -200 };
 const gMid = t => { const a = GT.h.filter(x => x[0] >= t).map(x => x[1]).sort((x, y) => x - y); return a.length ? a[a.length >> 1] : -120; };
 function npGate(db) {
   const now = performance.now(), T = GT.test; GT.h.push([now, db]); while (GT.h[0][0] < now - 1500) GT.h.shift();
-  if (GT.bar > -200) GT.bar -= Math.min(1, (now - GT.at) / 1000) * 0.08; GT.at = now; /* forget slowly, in case you were mistaken for the video */
+  if (GT.bar > -200) GT.bar -= Math.min(1, (now - GT.at) / 1000) * 0.02; GT.at = now; /* forget slowly, in case you were mistaken for the video */
   if (T) {
-    if (!T.low && now > T.t + 560) { T.low = gMid(T.t + 340); if (T.was - T.low < 5) { GT.test = null; GT.ok = now + 12000; } }
-    else if (T.low && now > T.t + 1150) { const back = gMid(now - 260); if (back - T.low > 4) { GT.bar = Math.max(GT.bar, Math.max(T.was, back) + 3); GT.ok = 0; } GT.test = null; GT.since = 0; GT.next = now + 800; }
+    if (!T.low && now > T.t + 460) { T.low = gMid(T.t + 300); if (T.was - T.low < 5) { GT.test = null; GT.me = T.was; GT.ok = now + Math.min(180000, 45000 * 2 ** GT.wins++); } }
+    else if (T.low && now > T.t + 1050) { const back = gMid(now - 260); if (back - T.low > 4) { GT.bar = Math.max(GT.bar, Math.max(T.was, back) + 3); GT.ok = 0; GT.wins = 0; } GT.test = null; GT.since = 0; GT.next = now + 2000; }
     return true;
   }
   if (db < GT.bar || db < -85) { GT.since = 0; return true; }
-  if (now < GT.ok) return false;
+  if (now < GT.ok) return db < GT.me - 10; /* much softer than you were: the video again */
   if (!ls || !ls.t0 || !lsPlayer || !lsPlayer.setVolume || ls.vol === undefined) return true;
   if (!GT.since) GT.since = now;
-  if (now - GT.since > 300 && now > GT.next) { const pl = lsPlayer, v = ls.vol; GT.test = { t: now, was: gMid(now - 260), low: 0 }; pl.setVolume(0); setTimeout(() => { try { pl.setVolume(v); if (ls) ls.volAt = Date.now(); } catch (e) {} }, 560); }
+  if (now - GT.since > 300 && now > GT.next) { const pl = lsPlayer, v = ls.vol; GT.test = { t: now, was: gMid(now - 260), low: 0 }; pl.setVolume(Math.max(1, Math.round(v * 0.2))); setTimeout(() => { try { pl.setVolume(v); if (ls) ls.volAt = Date.now(); } catch (e) {} }, 460); }
   return true;
 }
-const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [] });
+const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0 });
 const micNote = () => NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming.";
 function lsVolume() {
   if (!ls || !lsPlayer || !lsPlayer.setVolume || !lsPlayer.getVolume || GT.test) return; const v = lsPlayer.getVolume();
@@ -433,9 +435,9 @@ async function micToggle() {
   try {
     ac = ac || new AudioContext();
     await ac.resume();
-    const ask = () => { NP.mode = micWant(); const ec = NP.mode === "echo"; return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: ec, noiseSuppression: false, autoGainControl: ec } }); };
-    await outCheck(); let stream = await ask(); await outCheck(); /* device names are known only after permission */
-    if (NP.mode !== micWant()) { stream.getTracks().forEach(t => t.stop()); stream = await ask(); } micStream = stream; gateReset();
+    const ask = () => { NP.mode = micWant(); const ec = NP.mode === "echo"; return navigator.mediaDevices.getUserMedia({ audio: { ...(micId ? { deviceId: { ideal: micId } } : {}), echoCancellation: ec, noiseSuppression: false, autoGainControl: ec } }); };
+    await outCheck(); const id0 = micId; let stream = await ask(); await outCheck(); /* device names are known only after permission */
+    if (NP.mode !== micWant() || micId !== id0) { stream.getTracks().forEach(t => t.stop()); stream = await ask(); } micStream = stream; gateReset();
     analyser = ac.createAnalyser(); analyser.fftSize = 2048;
     const src0 = ac.createMediaStreamSource(stream), src = micGain = ac.createGain(); micGain.gain.value = S.mboost || 4; src0.connect(micGain); src.connect(analyser);
     const lp1 = ac.createBiquadFilter(), lp2 = ac.createBiquadFilter(); [lp1, lp2].forEach(f => { f.type = "lowpass"; f.frequency.value = 6500; }); NP.an = ac.createAnalyser(); NP.an.fftSize = 32768; NP.raw = new Float32Array(32768); NP.peak = 0; NP.last = null; src0.connect(lp1); lp1.connect(lp2); lp2.connect(NP.an); npLoad(); analyser2 = ac.createAnalyser(); analyser2.fftSize = 16384; src.connect(analyser2); buf2 = new Float32Array(16384);
@@ -1440,13 +1442,14 @@ function svAfterRender() {
   if (!sv || sv.vid !== s.yt) {
     if (sv) svClose(); svOpen = true;
     sv = { sid: s.id, vid: s.yt, player: null, t0: null, sec: 0, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, cap: {}, ccap: {}, n: 0, nt: 0, nh: 0, learn: false, chord: "–", tr: [], auto: 0 };
-    const make = () => { if (!sv || !el("svBox")) return; sv.player = new YT.Player("svBox", { videoId: s.yt, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, autoplay: svAuto ? 1 : 0 }, events: { onStateChange: e => svState(e.data), onReady: e => { if (svAuto) { svAuto = false; e.target.playVideo(); } svPaint(); } } }); };
+    const make = () => { if (!sv || !el("svBox")) return; sv.player = new YT.Player("svBox", { videoId: s.yt, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, autoplay: svAuto ? 1 : 0 }, events: { onStateChange: e => svState(e.data), onReady: e => { if (svAuto) { e.target.playVideo(); autoHelp(e.target, () => view === "reel" && svAuto && sv && sv.player === e.target, "svHear"); } svPaint(); } } }); };
     if (window.YT && YT.Player) make(); else { const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { if (prev) prev(); make(); }; if (!el("ytApi")) { const sc = document.createElement("script"); sc.id = "ytApi"; sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); } }
   }
   svPaint();
 }
 function svCommit() { if (!sv || !sv.t0) return; sv.sec += Math.round((Date.now() - sv.t0) / 1000); sv.t0 = null; }
 function svState(st) {
+  if (st === 1) svAuto = false;
   if (!sv) return;
   if (st === 2 && !sv.userPause && (sv.t0 || sv.learn)) { const dev = Date.now() - svDevAt < 3000, hid = document.visibilityState !== "visible"; sv.stopNote = "Video paused by itself at " + fmt(Math.round(svTime() || 0)) + (dev ? ": headphones or sound device changed." : hid ? ": this tab was in the background." : ": paused inside the video or by YouTube.") + " Press ▶ to continue."; S.svStops = [...(S.svStops || []).slice(-9), { at: Date.now(), vid: sv.vid, t: Math.round(svTime() || 0), dev, hid, learn: !!sv.learn, mic: micOn }];
     if (sv.learn && (sv.retry = (sv.retry || 0) + 1) <= 5) { setTimeout(() => { try { sv && sv.learn && sv.player.playVideo(); } catch (e) {} }, 400); } }
@@ -1689,6 +1692,13 @@ function lsSteady(fr) {
   const p = fr.slice(-25, -12); if (p.length === 13 && !p.some(x => x === null) && Math.max(...p.concat(w)) - Math.min(...p.concat(w)) < 0.95) { const d = Math.abs(mean(p) - mean(w)); if (d > 0.1) return false; }
   return true;
 }
+/* autoplay: "auto" stays on until the video really plays, so a redraw while it loads cannot stop it. Still not playing: try again, then start on the first click anywhere. */
+function autoHelp(pl, want, id) {
+  const go = () => { try { pl.playVideo(); } catch (e) {} };
+  setTimeout(() => { if (want() && pl.getPlayerState() !== 3) go(); }, 1500);
+  setTimeout(() => { if (!want() || pl.getPlayerState() === 3) return; const e = el(id); if (e) { e.textContent = "Browser stopped autoplay. Click anywhere to start."; e.className = "warn text-lg"; }
+    const f = () => { ["pointerdown", "keydown"].forEach(k => document.removeEventListener(k, f, true)); if (want()) setTimeout(() => { if (want()) go(); }, 50); }; ["pointerdown", "keydown"].forEach(k => document.addEventListener(k, f, true)); }, 4500);
+}
 let lsAuto = false, ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
 const STEP = 0.5, med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
 const pcDiff = (a, b) => { let d = (a - b) % 12; if (d > 6) d -= 12; if (d < -6) d += 12; return d; };
@@ -1751,6 +1761,7 @@ const lsIdx = () => { if (lsPick !== null) return lsPick; /* last video of today
   const i = LESSONS.findIndex((_, k) => !lsDone(k)); return i < 0 ? 0 : i; };
 function lsCommit() { if (!ls || !ls.t0) return; lsKeep(true); refSave(); const e = Math.round((Date.now() - ls.t0) / 1000); ls.t0 = null; ls.sec += e; const d = today(), x = S.days[d] = S.days[d] || {}; x.t = x.t || {}; x.t.voice = (x.t.voice || 0) + e; save(); }
 function lsState(st) {
+  if (st === 1) lsAuto = false;
   if (!ls) return;
   if (ls.learn) { if (st === 1 && lsPlayer.getPlaybackRate && lsPlayer.getPlaybackRate() !== 2) lsPlayer.setPlaybackRate(2); if (st === 0) learnNext(); lsPaint(); return; }
   if (st === 1) { if (!ls.t0) ls.t0 = Date.now(); if (!micOn) micToggle().then(lsPaint); }
@@ -1793,8 +1804,8 @@ function learnNext() {
 }
 window.lsGo = i => { if (ls) lsCommit(); ls = null; lsPlayer = null; lsPick = i; lsAuto = true; render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
 function lsMount() {
-  const i = lsIdx(), id = LESSONS[i][0]; ls = ls && ls.i === i ? ls : lsLoad(i); const pl = lsPlace(id), from = pl ? Math.max(0, pl.t - 2) : 0;
-  const make = () => { if (view !== "lesson" || !el("ytBox")) return; lsPlayer = new YT.Player("ytBox", { videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, start: from, autoplay: lsAuto ? 1 : 0 }, events: { onStateChange: e => lsState(e.data), onReady: e => { if (lsAuto) { lsAuto = false; e.target.playVideo(); } } } }); };
+  const i = lsIdx(), id = LESSONS[i][0]; if (ls && ls.i === i && ls.t0 && !ls.learn) { lsCommit(); lsAuto = true; } /* page redrawn while playing: go on playing from the same place */ ls = ls && ls.i === i ? ls : lsLoad(i); const pl = lsPlace(id), from = pl ? Math.max(0, pl.t - 2) : 0;
+  const make = () => { if (view !== "lesson" || !el("ytBox")) return; lsPlayer = new YT.Player("ytBox", { videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, start: from, autoplay: lsAuto ? 1 : 0 }, events: { onStateChange: e => lsState(e.data), onReady: e => { if (lsAuto) { e.target.playVideo(); autoHelp(e.target, () => view === "lesson" && lsAuto && lsPlayer === e.target, "lsHear"); } } } }); };
   if (window.YT && YT.Player) make(); else { window.onYouTubeIframeAPIReady = make; if (!el("ytApi")) { const sc = document.createElement("script"); sc.id = "ytApi"; sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); } }
   lsPaint();
 }
