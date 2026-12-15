@@ -89,6 +89,17 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
   #toast { bottom: 84px; }
 }
 @media (min-width: 1024px) { aside { position: sticky; top: var(--topH, 64px); align-self: start; max-height: calc(100vh - var(--topH, 64px) - 12px); overflow-y: auto; overscroll-behavior: contain; } }
+.ic { width: 1.15em; height: 1.15em; display: inline-block; vertical-align: -0.2em; margin-right: 0.45em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+h2 .ic, summary .ic { color: rgb(var(--c-accent)); }
+.btn, #nav button { white-space: nowrap; }
+@media (max-width: 639px) { #themeBtn { font-size: 0; } #themeBtn .ic { width: 20px; height: 20px; margin: 0; } #nav .ic { display: block; width: 22px; height: 22px; margin: 0 auto 2px; } .btn { white-space: normal; } }
+/* wide screen song page: lyrics use the full width, the voice panel goes below */
+@media (min-width: 1000px) {
+  body.fit .wrap { max-width: none; grid-template-columns: minmax(0, 1fr); padding: 10px 14px; gap: 12px; }
+  body.fit aside { position: static; max-height: none; overflow: visible; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  body.fit .topbar { display: none; }
+  body.fit .wrap { padding: 6px 8px; }
+}
 @media print { aside, .topbar, .noprint { display: none !important; } body, .card { background: #fff !important; color: #000 !important; border: 0 !important; } .wrap { display: block !important; } td, .dim { color: #000 !important; } }
 </style>
 </head>
@@ -119,13 +130,13 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
         <div><div id="swar" class="dim">Sing or hum</div><div id="zone" class="dim"></div></div>
       </div>
       <div class="flex items-center gap-2 text-xs dim mt-1"><span class="w-[62px]">Mic level</span><div class="flex-1 h-2 rounded-full bg-panel2 overflow-hidden"><i id="micLvl" class="block h-full rounded-full bg-bad" style="width:0%"></i></div></div>
-      <div class="dim text-xs">Green = tool hears your voice. Sit at your normal distance.</div>
+      
       <label class="flex items-center gap-2 text-[13px] mt-1"><span class="w-[62px]">Guitar</span><input id="boostIn" type="range" min="1" max="12" step="1" value="4" class="flex-1 !p-0" oninput="boost_(this.value)"><span id="boostTxt" class="dim w-8 text-right">4×</span></label>
-      <div class="dim text-xs">Guitar boost: helps tool hear chords. Voice needs no boost.</div>
+      
       <div class="cents"><i id="needle"></i></div>
       <div class="row dim justify-between text-xs"><span>flat</span><span id="centsTxt">0 cents</span><span>sharp</span></div>
       <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
-      <div class="dim text-xs mt-1.5">Green band = power zone F♯3–B3. Red band = break zone C4–E4. Purple line = note to sing. Use headphones with tanpura and harmonium.</div>
+      <details class="text-[13px] mt-2"><summary class="cursor-pointer dim">What do these mean?</summary><ul class="pl-5 mt-1 list-disc"><li>Mic level green: tool hears your voice. Sit at your normal distance.</li><li>Guitar: drag right if tool does not hear your chords.</li><li>Green band: your strong notes, F♯3–B3.</li><li>Red band: notes where voice can break, C4–E4.</li><li>Purple line: note to sing.</li><li>Use headphones with tanpura and harmonium.</li></ul></details>
     </div>
     <div class="card"><label class="flex items-start gap-2 cursor-pointer"><input id="echoIn" type="checkbox" class="!w-auto mt-1" checked onchange="echo_(this.checked)"><span><b>Remove speaker sound from microphone</b><span class="dim text-xs block">Works by itself. With earphones it switches off, so tool hears even soft humming. On speaker it removes tanpura and tabla sound.</span></span></label></div>
     <div class="card"><b>Volume</b><div class="dim text-xs mb-2">Drag right = louder. 0 = silent.</div><div class="grid gap-2"><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tanpura</span><input id="volIn_tan" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tan',this.value)"><span id="vol_tan" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Harmonium</span><input id="volIn_harm" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('harm',this.value)"><span id="vol_harm" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tabla</span><input id="volIn_tabla" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tabla',this.value)"><span id="vol_tabla" class="dim w-8 text-right">80</span></label></div></div>
@@ -208,7 +219,7 @@ async function load() {
   if (!S || !S.songs) S = fresh();
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
-  await Promise.race([phKeys(), new Promise(r => setTimeout(r, 1500))]); volPaint(); render(); fbStart(); setTimeout(strumBackfill, 3000); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  await Promise.race([phKeys(), new Promise(r => setTimeout(r, 1500))]); volPaint(); routeStart(); render(); fbStart(); setTimeout(strumBackfill, 3000); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   try { const r = await fetch("refs.json"); if (r.ok) { BUILT = await r.json(); if (view === "lesson") lsPaint(); } } catch (e) {}
 }
 let saveT = null, hasServer = false;
@@ -1321,11 +1332,57 @@ function vRiyaz() {
 /* ---------- views ---------- */
 const el = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/* ---------- page address: each page has its own address, so browser Back (and two-finger swipe) goes to the page before, not to another website ---------- */
+const slug = t => String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+const slugOf = (L, x) => { const g = slug(x.title); return !g || L.filter(y => slug(y.title) === g).length > 1 ? (g ? g + "-" : "") + x.id : g; };
+const bySlug = (L, g) => L.find(x => slugOf(L, x) === g);
+const routeNow = () => { if (view === "song") { const s = S.songs.find(x => x.id === openSong); return s ? "#songs/" + slugOf(S.songs, s) : "#songs"; } if (view === "reel") { const s = (S.reels || []).find(x => x.id === openReel); return s ? "#reels/" + slugOf(S.reels, s) : "#songs"; } return "#" + (view === "setlist" ? "songs" : view); };
+const VIEWS = ["today", "riyaz", "progress", "more", "report", "lesson", "guitar", "requests", "gig", "menu", "tools", "takes", "office"];
+function routeTo(h) { /* sets view from an address; false when the address is unknown */
+  let p = []; try { p = decodeURIComponent(String(h || "").replace(/^#/, "")).split("/"); } catch (e) {}
+  if (p[0] === "songs" && p[1]) { const s = bySlug(S.songs, p[1]); if (s) { view = "song"; openSong = s.id; ld = { level: 0, reveal: false }; return true; } }
+  if (p[0] === "reels" && p[1]) { const s = bySlug(S.reels || [], p[1]); if (s) { view = "reel"; openReel = s.id; svOpen = true; svAuto = false; return true; } }
+  openSong = null; if (p[0] === "songs" || p[0] === "reels") { view = "setlist"; return true; } if (VIEWS.includes(p[0])) { view = p[0]; lsAuto = false; return true; } return false;
+}
+let routeOn = false, routeBack = false;
+function routeStart() {
+  try { history.scrollRestoration = "manual"; } catch (e) {} const h = location.hash; if (!routeTo(h)) view = "today"; routeOn = true; const now = routeNow();
+  if ((view === "song" || view === "reel") && !history.state) { history.replaceState({ r: "#songs" }, "", "#songs"); history.pushState({ r: now, from: "#songs" }, "", now); } else history.replaceState({ ...(history.state || {}), r: now }, "", now);
+}
+function routeSync() { if (!routeOn) return; const now = routeNow(), st = history.state || {}; if (st.r === now) return; history.replaceState({ ...st, y: scrollY }, ""); history.pushState({ r: now, from: st.r }, "", now); }
+addEventListener("popstate", e => {
+  if (!S || !routeOn) return; if (routeBack) { routeBack = false; return; }
+  const big = document.querySelector(".phbig"); if (big) big.remove();
+  if (pa) { routeBack = true; history.forward(); toast("Recording is on. Press Stop first."); return; }
+  leave(); if (!routeTo(location.hash)) view = "today"; if (!e.state) history.replaceState({ r: routeNow() }, "", routeNow()); render(); scrollTo(0, (e.state && e.state.y) || 0);
+});
+window.backList = () => { if (history.state && history.state.from === "#songs") history.back(); else go("setlist"); };
+
+/* ---------- icons: one table, put before the words of buttons, titles and labels ---------- */
+const ICP = {
+  today: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4", music: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", chart: "M4 20V10M10 20V4M16 20v-7M21 20H3", dots: "M4 7h16M4 12h16M4 17h16", moon: "M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z", sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5",
+  flame: "M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 4-4z", steps: "M3 20h5v-5h5v-5h5V5h3", target: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 12h.01", play: "M7 4l13 8-13 8z", stop: "M6 6h12v12H6z", rec: "M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z", back: "M19 12H5M11 6l-6 6 6 6", cols: "M3 4h18v16H3zM9 4v16M15 4v16", big: "M4 18L9 6l5 12M6 14h6M18 9v9M15 15l3 3 3-3", full: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", exit: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5", turn: "M20 12a8 8 0 1 1-3-6.2M20 3v5h-5", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", photo: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01", plus: "M12 5v14M5 12h14", minus: "M5 12h14", save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5", print: "M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z", link: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", report: "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3", speaker: "M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11", phones: "M4 15v-3a8 8 0 0 1 16 0v3M4 14h4v6H4zM16 14h4v6h-4z", guitar: "M14 10L20 4M18 3l3 3M12.5 8.5c-2-1.5-4-.5-4.500 1-.5 1.600-2.500 1.500-4 3-2 2-1.500 4.500 0 6s4 2 6 0c1.500-1.500 1.400-3.500 3-4 1.500-.5 2.500-2.500 1-4.500zM9 15h.01", down: "M12 4v11M7 11l5 5 5-5M5 20h14", up: "M12 16V5M7 9l5-5 5 5M5 20h14", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2", check: "M4 12l5 5L20 6", book: "M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14", cup: "M8 4h8v6a4 4 0 0 1-8 0zM8 6H4c0 3 1 5 4 5M16 6h4c0 3-1 5-4 5M12 14v4M8 20h8", pen: "M4 20l1-5L16 4l4 4L9 19z", drum: "M4 9c0-2 4-3 8-3s8 1 8 3-4 3-8 3-8-1-8-3zM4 9v7c0 2 4 3 8 3s8-1 8-3V9", film: "M4 4h16v16H4zM8 4v16M16 4v16M4 12h16", warn: "M12 4l9 16H3zM12 10v4M12 17h.01", left: "M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9", gear: "M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M10 15v4", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-5 4-6 8-6s8 1 8 6", help: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-1 .5-1 1-1 1.700M12 17h.01", key: "M8 5v14M5 8l3-3 3 3M16 19V5M13 16l3 3 3-3"
+};
+const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICP[n]}"/></svg>`;
+const ICT = [[/^today$|^back to today|^day by day|^this week|day by day$|^\d* ?days? of voice|^100 days/i, "today"], [/^riyaz$|^start riyaz|^ustad class|^voice (test|lesson)|^live voice|^jacobs|^mic (on|off)|^microphone|test if this height/i, "mic"], [/^songs$|^add a song|^notes to sing|^practice songs|^live practice|^lyrics by heart| set\b.* ready/i, "music"], [/^progress$|^gig readiness|trend$|is my singing|trained singers|^where you are lagging/i, "chart"], [/^more$/i, "dots"], [/^dark mode/i, "moon"], [/^light mode/i, "sun"], [/^sign in|^synced/i, "user"], [/^sign out/i, "exit"],
+  [/^● ?(mic|record)|^mic on and record|^record /i, "rec"], [/stop/i, "stop"], [/^start (class|clock|chord)|^▶|^play\b|^unique mix|^daily 3|playlist|warm ups/i, "play"], [/^←|^back/i, "back"], [/^whole song/i, "cols"], [/^big letters|^all words|^first (letters|word)|^nothing shown/i, "big"], [/^exit full/i, "exit"], [/^full screen/i, "full"], [/^turn$/i, "turn"], [/^remove|^delete/i, "trash"], [/photo/i, "photo"], [/^save|save online/i, "save"], [/^find/i, "search"], [/^print|request menu/i, "print"], [/^spotify/i, "link"], [/report/i, "report"], [/^speak|^volume|^remove speaker/i, "speaker"], [/^tanpura|headphones/i, "phones"], [/guitar|chords?\b.*check|check my chords/i, "guitar"], [/^download/i, "down"], [/^load|^backup/i, "up"], [/^must do|^time\b|clock/i, "clock"], [/^left$/i, "left"], [/^done$|^clean|went well|^finish|^log/i, "check"], [/^accuracy|^your level|^stage count|^goal|right (chords|notes)|^best$/i, "target"], [/^learn|^my typed|^where this|^all videos|words by heart/i, "book"], [/^gig|most requested|hit rate/i, "cup"], [/^edit|^notes|^add lyrics/i, "pen"], [/^tabla/i, "drum"], [/^reels|video/i, "film"], [/mistakes?|^forgot|^shaky|^bad day/i, "warn"], [/higher or lower|^key$/i, "key"], [/^tuner|^easy chords|^all chords/i, "gear"], [/^why|^what do these/i, "help"], [/^improve|^request bank/i, "steps"], [/^add$/i, "plus"]];
+function icons() {
+  document.querySelectorAll("button, label.btn, a.btn, h2, h3, summary, main .grid .dim.text-xs, #main th").forEach(e => {
+    if (e.querySelector(":scope > svg.ic") || e.querySelector("img")) return; const t = e.textContent.trim(); if (!t || t.length > 90 || (e.matches(".dim") && t.length > 24)) return;
+    const m = ICT.find(x => x[0].test(t)); if (!m) return; const f = e.firstChild; if (f && f.nodeType === 3) { const c = f.nodeValue.replace(/^\s*[●■▶←]\s*/, ""); if (c !== f.nodeValue) f.nodeValue = c; } e.insertAdjacentHTML("afterbegin", ic(m[1]));
+  });
+}
+let icT = 0; new MutationObserver(() => { if (!icT) icT = requestAnimationFrame(() => { icT = 0; icons(); }); }).observe(document.body, { childList: true, subtree: true });
+window.fullScr = () => { const d = document; if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen().catch(() => toast("Full screen is not possible in this browser")); };
+document.addEventListener("fullscreenchange", () => { const b = el("fsBtn"); if (b) b.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; });
+
 function render() {
+  routeSync();
   if (typeof typeFlush === "function") typeFlush();
   el("nav").innerHTML = [["today", "Today"], ["riyaz", "Riyaz"], ["setlist", "Songs"], ["progress", "Progress"], ["more", "More"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
   el("chips").innerHTML = (bt ? `<span class="chip !bg-accent !text-onaccent" onclick="bt_()" title="Stop timer">■ ${BLOCKS.find(b => b[0] === bt.key)[1]} <b class="btClock !text-onaccent">0:00</b></span>` : "") + `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
   el("main").innerHTML = scoreCard() + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "lesson" ? vLesson() : view === "song" ? vSong() : view === "reel" ? vReel() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
+  document.body.classList.toggle("fit", !!el("fitCard")); topH(); fitPaint(); if (el("fitCard")) setTimeout(() => { const b = el("paPhoto"); if (b && b.dataset.fit && Math.abs(innerHeight - 14 - (b.getBoundingClientRect().bottom + scrollY)) > 2) fitPaint(); }, 250);
   if (view === "gig") gigFind();
   if (view === "lesson") lsMount();
   coNowPaint();
@@ -1333,8 +1390,8 @@ function render() {
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
 const leave = () => { resCard = null; clearTimeout(coNextT); coHush(); coRunIds = []; svClose(); if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
-window.go = v => { leave(); view = v; openSong = null; lsAuto = v === "lesson"; render(); };
-window.open_ = id => { leave(); view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); };
+window.go = v => { leave(); view = v; openSong = null; lsAuto = v === "lesson"; render(); scrollTo(0, 0); };
+window.open_ = id => { leave(); view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); scrollTo(0, 0); };
 
 let openStep = null;
 window.step_ = k => { openStep = openStep === k ? null : k; render(); };
@@ -1384,10 +1441,10 @@ const setMatch = s => (setF < 0 || status(s) === setF) && (!setQ || norm(s.title
 window.setRefresh = () => { render(); const i = el("setQ"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
 function vSetlist() {
   const sets = ["Warm", "Retro", "Party", "Punjabi", "Trending", "Requests"];
-  return reelsCard() + `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[130px]" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-  <div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button><span class="dim text-[13px]">Requests set = hook and first verse only.</span><a class="btn" href="https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg" target="_blank">Spotify Top 50 India</a><span class="dim text-[13px]">Check monthly; add 2 new hits to Trending.</span></div>` + sets.map(set => `<div class="card"><h2>${set === "Requests" ? "Request bank (hook only)" : set + " set"} <span class="dim font-normal text-[13px]">${S.songs.filter(s => s.set === set && status(s) >= (set === "Requests" ? 2 : 3)).length} of ${S.songs.filter(s => s.set === set).length} ready${S.songs.filter(s => s.set === set && status(s) === 1).length ? " · " + S.songs.filter(s => s.set === set && status(s) === 1).length + " learning (shown first)" : ""}</span></h2><table><tr><th>Song</th><th>Key</th><th>Clean runs</th><th>Last tuning</th><th>Status</th></tr>${S.songs.filter(s => s.set === set && setMatch(s)).map((s, i) => [s, i]).sort((a, b) => (status(b[0]) > 0) - (status(a[0]) > 0) || hasWords(b[0]) - hasWords(a[0]) || a[1] - b[1]).map(([s]) => {
+  return reelsCard() + `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="🔍 Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[130px]" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+  <div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button><span class="dim text-[13px]">Requests set = hook and first verse only.</span><a class="btn" href="https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg" target="_blank">Spotify Top 50 India</a><span class="dim text-[13px]">Check monthly; add 2 new hits to Trending.</span></div>` + sets.map(set => `<div class="card"><h2>${set === "Requests" ? "Request bank (hook only)" : set + " set"} <span class="dim font-normal text-[13px]">${S.songs.filter(s => s.set === set && status(s) >= (set === "Requests" ? 2 : 3)).length} of ${S.songs.filter(s => s.set === set).length} ready${S.songs.filter(s => s.set === set && status(s) === 1).length ? " · " + S.songs.filter(s => s.set === set && status(s) === 1).length + " learning (shown first)" : ""}</span></h2><table><tr><th>Song</th><th>Key</th><th>Clean</th><th>Right notes</th><th>Status</th></tr>${S.songs.filter(s => s.set === set && setMatch(s)).map((s, i) => [s, i]).sort((a, b) => (status(b[0]) > 0) - (status(a[0]) > 0) || hasWords(b[0]) - hasWords(a[0]) || a[1] - b[1]).map(([s]) => {
     const t = s.takes[s.takes.length - 1];
-    return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b>${hasWords(s) ? ' <span class="pill s2">chords + lyrics</span>' : (s.sheet || "").trim() ? ' <span class="pill s1">no lyrics yet</span>' : ""}<br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
+    return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b>${hasWords(s) ? ` <span class="pill s2">${ic("book")}lyrics</span>` : (s.sheet || "").trim() ? ' <span class="pill s1">no lyrics yet</span>' : ""}<br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
   }).join("")}</table></div>`).join("") +
   `<div class="card"><h2>Add a song</h2><div class="row"><input id="nTitle" placeholder="Song title" class="flex-[2]"><input id="nFrom" placeholder="Film or artist" class="flex-[2]"><select id="nSet" class="flex-1">${sets.map(s => `<option>${s}</option>`).join("")}</select><button class="btn" onclick="addSong()">Add</button></div></div>
   <div class="card"><h2>Lyrics photos for many songs</h2><div class="dim text-[13px] mb-2">${ME ? "Sign in with the same Google account on phone or laptop: pages come by themselves." : "Sign in with Google to see your lyrics pages on every device. Without sign-in they stay on this device only."}<br><span id="phState">${ME ? esc(phMsg) : ""}</span></div><label class="btn cursor-pointer">Load photo files<input id="phPackIn" type="file" accept=".json,application/json" multiple class="hidden" onchange="phPack(this)"></label></div>`;
@@ -1453,7 +1510,7 @@ window.phAdd = async inp => {
 };
 window.phTurn = async i => { const id = PH.id, p = PH.p.slice(); try { p[i] = { ...p[i], b: await phMake(p[i].b, true) }; await phPut(id, p); await phLoad(id); } catch (e) { toast("Could not turn photo"); } };
 window.phDel = async i => { if (!confirm("Remove this photo from this song?")) return; const id = PH.id, p = PH.p.filter((_, k) => k !== i); await phPut(id, p); await phLoad(id); phShow(); };
-window.phBig = i => { const d = document.createElement("div"); d.className = "fixed inset-0 z-50 bg-stage overflow-auto"; d.innerHTML = `<div class="sticky top-0 left-0 flex justify-between p-2 bg-stage"><span class="dim text-[13px] self-center">Tap photo to make it bigger or smaller.</span><button class="btn primary">Close</button></div><img src="${PH.u[i]}" alt="Your lyrics photo" class="block mx-auto w-full max-w-[1100px]">`; const im = d.querySelector("img"), out = () => { d.remove(); document.removeEventListener("keydown", key); }, key = e => { if (e.key === "Escape") out(); }; im.onclick = () => { const b = im.style.width === ""; im.style.width = b ? "200%" : ""; im.style.maxWidth = b ? "none" : ""; }; d.querySelector("button").onclick = out; document.addEventListener("keydown", key); document.body.append(d); };
+window.phBig = i => { const d = document.createElement("div"); d.className = "phbig fixed inset-0 z-50 bg-stage overflow-auto"; d.innerHTML = `<div class="sticky top-0 left-0 flex justify-between p-2 bg-stage"><span class="dim text-[13px] self-center">Tap photo to make it bigger or smaller.</span><button class="btn primary">Close</button></div><img src="${PH.u[i]}" alt="Your lyrics photo" class="block mx-auto w-full max-w-[1100px]">`; const im = d.querySelector("img"), out = () => { d.remove(); document.removeEventListener("keydown", key); }, key = e => { if (e.key === "Escape") out(); }; im.onclick = () => { const b = im.style.width === ""; im.style.width = b ? "200%" : ""; im.style.maxWidth = b ? "none" : ""; }; d.querySelector("button").onclick = out; document.addEventListener("keydown", key); document.body.append(d); };
 /* one file with photos for many songs: matched by song name */
 window.phPack = async inp => {
   const files = [...inp.files]; inp.value = ""; let n = 0, had = 0, miss = [];
@@ -1466,28 +1523,85 @@ const phOnly = s => PHK.has(s.id) && !lyr(s).trim();
 const hasWords = s => PHK.has(s.id) || !!lyr(s).trim();
 const phLoadBtn = () => `<label class="btn sm cursor-pointer">Load photo files<input type="file" accept=".json,application/json" multiple class="hidden" onchange="phPack(this)"></label>`;
 const phAddBtn = t => `<label class="btn sm cursor-pointer">${t}<input type="file" accept="image/*" multiple class="hidden" onchange="phAdd(this)"></label>`;
-const phView = () => `<div id="paPhoto" class="mt-3 rounded-lg overflow-auto max-h-[80vh] bg-pit">${PH.u.map((u, i) => `<img src="${u}" alt="Your lyrics photo" class="block w-full cursor-zoom-in" onclick="phBig(${i})">`).join("")}</div>
-  <div class="row mt-2">${PH.u.map((_, i) => `<span class="row !gap-1"><button class="btn sm" onclick="phBig(${i})">Full screen${PH.u.length > 1 ? " " + (i + 1) : ""}</button><button class="btn sm" onclick="phTurn(${i})">Turn</button><button class="btn sm" onclick="phDel(${i})">Remove</button></span>`).join("")}${phAddBtn("Add photo")}</div>`;
+/* ---------- wide screen: whole song at once. The long page is cut at empty rows into columns, as big as the screen allows ---------- */
+let fitAll = localStorage.getItem("gigfit") !== "big";
+window.fitSet = v => { fitAll = v; localStorage.setItem("gigfit", v ? "all" : "big"); render(); };
+const wideScr = () => innerWidth >= 1000, inkC = new Map();
+async function inkOf(i) {
+  const u = PH.u[i], n = String((PH.p[i] || {}).n || ""); if (inkC.has(u)) return inkC.get(u);
+  const im = new Image(); im.src = u; await im.decode(); const k = 500 / im.naturalWidth, w = 500, h = Math.max(1, Math.round(im.naturalHeight * k)), o = { u, w, h, d: null, gaps: [] };
+  if (n.startsWith("long-")) { /* only cleaned black on white pages can be cut */
+    const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#fff"; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0, w, h); const p = x.getImageData(0, 0, w, h).data, d = o.d = new Uint8Array(w * h), row = new Float32Array(h);
+    for (let y = 0; y < h; y++) for (let q = 0; q < w; q++) if (p[(y * w + q) * 4] + p[(y * w + q) * 4 + 1] + p[(y * w + q) * 4 + 2] < 480) { d[y * w + q] = 1; row[y]++; }
+    /* a row is empty when it has no more ink than the emptiest rows near it: marks at the page edge do not count */
+    const low = row.map((_, y) => { let m = 1e9; for (let q = Math.max(0, y - 45); q <= Math.min(h - 1, y + 45); q++) m = Math.min(m, row[q]); return m; });
+    let st = -1; for (let y = 0; y <= h; y++) { const e = y < h && row[y] <= low[y] + 3 && low[y] < 60; if (e && st < 0) st = y; if (!e && st >= 0) { if (y - st >= 3) o.gaps.push({ a: st, b: y }); st = -1; } }
+    const ink = (a, b) => { let t = 0; for (let y = a; y < b; y++) t += row[y] - low[y]; return t; };
+    o.gaps.forEach((g, j) => { const up = ink(j ? o.gaps[j - 1].b : 0, g.a), dn = ink(g.b, j < o.gaps.length - 1 ? o.gaps[j + 1].a : h); g.y = Math.round((g.a + g.b) / 2); g.s = Math.min(g.b - g.a, 40) / 40 + (up > dn * 1.3 ? 0.3 : up * 1.3 < dn ? -0.7 : 0); });
+  }
+  inkC.set(u, o); return o;
+}
+/* columns for one page when no column may be taller than m */
+function fitCut(o, m) {
+  const out = []; let y = 0; const end = o.h;
+  while (y < end) {
+    let to = end;
+    if (end - y > m) { let best = null; for (const g of o.gaps) if (g.y > y + m * 0.5 && g.y <= y + m) { const v = g.s - 1.5 * (y + m - g.y) / m; if (!best || v > best.v) best = { v, y: g.y }; } if (!best) return null; to = best.y; }
+    out.push(fitBox(o, y, to)); y = to;
+  }
+  return out.filter(b => b.h > 6);
+}
+/* remove empty space around one column, never a letter */
+function fitBox(o, a, b) {
+  if (!o.d) return { o, x: 0, y: a, w: o.w, h: b - a }; let x0 = o.w, x1 = 0, y0 = b, y1 = a, all = 0;
+  for (let q = 0; q < o.w; q++) { let n = 0; for (let y = a; y < b; y++) if (o.d[y * o.w + q]) { n++; } all += n; if (n > 0) { x0 = Math.min(x0, q); x1 = Math.max(x1, q + 1); } }
+  for (let y = a; y < b; y++) { let n = 0; for (let q = 0; q < o.w; q++) if (o.d[y * o.w + q]) { n++; } if (n > 0) { y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); } }
+  /* a few thin dots are a scratch, not a word or chord */
+  if (x1 <= x0 || y1 <= y0 || (all < 150 && all / ((x1 - x0) * (y1 - y0)) < 0.15)) return { o, x: 0, y: a, w: 1, h: 0 };
+  x0 = Math.max(0, x0 - 6); x1 = Math.min(o.w, x1 + 6); y0 = Math.max(a, y0 - 4); y1 = Math.min(b, y1 + 4); return { o, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+async function fitPaint() {
+  const box = el("paPhoto"); if (!box || !box.dataset.fit) return; const id = PH.id, H = Math.max(260, Math.floor(innerHeight - (box.getBoundingClientRect().top + scrollY) - 14)); box.style.height = H + "px"; if (box.dataset.fit !== "all" || !PH.u.length) return;
+  let O; try { O = await Promise.all(PH.u.map((_, i) => inkOf(i))); } catch (e) { box.dataset.fit = "big"; box.innerHTML = phImgs(); return; }
+  if (PH.id !== id || el("paPhoto") !== box) return; const W = box.clientWidth - 16, HH = H - 16, gap = 22, tall = Math.max(...O.map(o => o.h)); let best = null;
+  for (let m = tall; m > 90; m *= 0.96) { const L = O.map(o => o.d ? fitCut(o, m) : [fitBox(o, 0, o.h)]); if (L.some(x => !x)) continue; const c = L.flat(); if (!c.length) continue; const k = Math.min(2, HH / Math.max(...c.map(b => b.h)), (W - gap * (c.length - 1)) / c.reduce((t, b) => t + b.w, 0)); if (k > 0 && (!best || k > best.k * 1.01)) best = { k, c }; }
+  if (!best) { box.innerHTML = phImgs(); box.dataset.fit = "big"; return; }
+  const k = best.k; box.innerHTML = `<div class="flex justify-evenly items-start h-full p-2">${best.c.map(b => `<div class="relative overflow-hidden flex-none" style="width:${b.w * k}px;height:${b.h * k}px"><img src="${b.o.u}" alt="Your lyrics page" class="absolute max-w-none" style="width:${b.o.w * k}px;left:${-b.x * k}px;top:${-b.y * k}px"></div>`).join("")}</div>`;
+  box.dataset.k = k.toFixed(3); box.dataset.cols = best.c.length;
+}
+let fitT = null; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(() => { if (view !== "song" || !S) return; if (wideScr() !== document.body.classList.contains("fit") && PHK.has(openSong) && !(document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName))) render(); else fitPaint(); }, 150); });
+const phImgs = () => PH.u.map((u, i) => `<img src="${u}" alt="Your lyrics photo" class="block w-full max-w-[1000px] mx-auto">`).join("");
+const phTools = () => `<div class="row mt-2">${PH.u.map((_, i) => `<span class="row !gap-1"><button class="btn sm" onclick="phBig(${i})">Full screen${PH.u.length > 1 ? " " + (i + 1) : ""}</button><button class="btn sm" onclick="phTurn(${i})">Turn</button><button class="btn sm" onclick="phDel(${i})">Remove</button></span>`).join("")}${phAddBtn("Add photo")}</div>`;
+function fitCard(s, hasPh, rec) {
+  return `<div class="card !p-1.5 !mb-3" id="fitCard"><div class="row justify-between px-1"><div class="row min-w-0"><button class="btn sm" onclick="backList()">← Songs</button><b class="text-lg">${esc(s.title)}</b><span class="dim text-[13px]">${esc(s.from)}</span></div>
+    <div class="row"><button class="btn sm ${fitAll ? "primary" : ""}" onclick="fitSet(true)">Whole song</button><button class="btn sm ${fitAll ? "" : "primary"}" onclick="fitSet(false)">Big letters</button><button class="btn sm" id="fsBtn" onclick="fullScr()">${document.fullscreenElement ? "Exit full screen" : "Full screen"}</button>
+      ${rec && !fitAll ? `<span class="dim text-[13px]">Speed</span><input type="range" min="0" max="12" value="${paSpd(s)}" aria-label="Page moving speed" class="!w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)">` : ""}${rec ? `<button class="btn primary" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button>` : ""}</div></div>
+    ${pa && rec ? `<div class="flex items-center gap-6 mt-1 px-1 h-[52px] overflow-hidden"><div class="flex gap-6 flex-none" id="paLive"></div><div class="text-[13px] min-w-0"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div></div>` : ""}
+    <div id="paPhoto" data-fit="${fitAll ? "all" : "big"}" class="mt-1.5 rounded-lg bg-white ${fitAll ? "overflow-hidden" : "overflow-auto"}">${!hasPh ? '<div class="p-4 text-black">Opening your page…</div>' : fitAll ? "" : phImgs()}</div></div>`;
+}
+const phView = () => `<div id="paPhoto" class="mt-3 rounded-lg overflow-auto max-h-[80vh] bg-pit">${PH.u.map((u, i) => `<img src="${u}" alt="Your lyrics photo" class="block w-full cursor-zoom-in" onclick="phBig(${i})">`).join("")}</div>${phTools()}`;
 function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
-  const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
+  const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="backList()">← Songs</button>${pill(s)}</div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div>
     <div class="mt-3"><div class="dim text-[13px] mb-1">Live practice: sing songs with guitar · today</div>${clockBox("songs")}</div></div>`;
   const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" oninput="typeSave('sheet',this.value)" onpaste="sheetPaste(this)" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="typeFlush();fld('sheet',el('sheetTa').value);toast('Saved')">Save lyrics and chords</button><span id="typeState" class="dim text-[13px]">Saves by itself while you type.</span></div>`;
   if (PH.id !== s.id) phLoad(s.id);
-  const hasPh = PH.id === s.id && PH.u.length > 0, only = phOnly(s), showPh = hasPh && (only || phTab === "photo");
-  if (!s.sheet.trim()) return head + `<div class="card"><h2>My lyrics photo</h2>${hasPh ? phView() : phAddBtn("Add lyrics photo")}</div>` + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
+  const hasPh = PH.id === s.id && PH.u.length > 0, only = phOnly(s), showPh = hasPh && (only || phTab === "photo"), wide = wideScr() && PHK.has(s.id) && (only || phTab === "photo" || !s.sheet.trim());
+  const clockCard = `<div class="card"><div class="row justify-between"><span class="dim text-[13px]">Live practice: sing songs with guitar · today</span>${pill(s)}</div>${clockBox("songs")}</div>`;
+  if (!s.sheet.trim()) return (wide ? fitCard(s, hasPh, false) + `<div class="card">${phTools()}</div>` + clockCard : head + `<div class="card"><h2>My lyrics photo</h2>${hasPh ? phView() : phAddBtn("Add lyrics photo")}</div>`) + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
     <div class="row mb-3"><a class="btn primary" target="_blank" href="https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(s.title)}">Find chords</a><span class="dim text-[13px]">Tool cannot copy lyrics itself: lyrics are copyrighted and chord sites block robots.</span></div>${sheetBox}</div>`;
   const t = s.takes[s.takes.length - 1], L = lyr(s), cl = songChords(s), c = !cl.length ? null : only ? { capo: 0, hard: 0 } : capoPlan(cl.join(" "), s.keyShift || 0), lc = (s.chordChecks || []).slice(-1)[0], plays = s.plays || [];
   const lvn = ["All words", "First letters only", "First word only", "Nothing shown"], pct = (v, ok) => v === null || v === undefined ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
   const lp = paLast && paLast.id === s.id ? paLast : null, prev = lp ? plays[plays.length - 2] : null;
   const diff = (a, b) => a === null || !b || b === null || b === undefined ? "" : a > b ? ` <span class="good">▲ ${a - b}</span>` : a < b ? ` <span class="bad">▼ ${b - a}</span>` : " =";
-  return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${showPh || only ? "Play chords as on your page" : c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${!showPh && c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
+  const tabs = only || !hasPh ? "" : `<button class="btn sm ${showPh ? "primary" : ""}" onclick="phTab='photo';render()">My lyrics photo</button><button class="btn sm ${showPh ? "" : "primary"}" onclick="phTab='sheet';render()">My typed lyrics</button>`;
+  return (wide ? fitCard(s, hasPh, true) + `${pa ? '<div id="coNow" class="mb-3"></div>' : ""}<div class="card"><div class="row">${tabs}</div>${phTools()}</div>${clockCard}` : head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${showPh || only ? "Play chords as on your page" : c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${!showPh && c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
       <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${showPh ? paSpd(s) : pa_speed}" class="w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div>` : ""}
-    ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="row mt-3">${only ? "" : hasPh ? `<button class="btn sm ${showPh ? "primary" : ""}" onclick="phTab='photo';render()">My lyrics photo</button><button class="btn sm ${showPh ? "" : "primary"}" onclick="phTab='sheet';render()">My typed lyrics</button>` : L.trim() ? phAddBtn("Add lyrics photo") : `<span class="warn">${ME ? "No lyrics page for this song yet." : "Sign in with Google to get your lyrics pages here."}</span>${phAddBtn("Add lyrics photo")}${phLoadBtn()}`}</div>
-    ${showPh ? phView() : only ? '<div class="dim mt-3">Opening your photo…</div>' : `<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div>`}</div>
+    ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="row mt-3">${only ? "" : hasPh ? tabs : L.trim() ? phAddBtn("Add lyrics photo") : `<span class="warn">${ME ? "No lyrics page for this song yet." : "Sign in with Google to get your lyrics pages here."}</span>${phAddBtn("Add lyrics photo")}${phLoadBtn()}`}</div>
+    ${showPh ? phView() : only ? '<div class="dim mt-3">Opening your photo…</div>' : `<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div>`}</div>`) + `
   ${lp ? `<div class="card"><h2>Your recording · ${fmt(lp.res.sec)}</h2>
     <div class="row"><div><div class="dim text-xs">GUITAR: RIGHT CHORDS</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
       <div><div class="dim text-xs">VOICE AND GUITAR: RIGHT NOTES</div><div class="text-2xl font-bold">${pct(lp.res.key, 80)}${prev ? diff(lp.res.key, prev.key) : ""}</div></div></div>
@@ -1520,7 +1634,7 @@ const srefKnown = id => { const r = sref(id); return r && r.n.length ? Math.roun
 const svTime = () => { try { return sv && sv.player && sv.player.getCurrentTime ? sv.player.getCurrentTime() : null; } catch (e) { return null; } };
 const svDur = () => { try { return sv && sv.player && sv.player.getDuration ? Math.round(sv.player.getDuration()) : 0; } catch (e) { return 0; } };
 window.reelAdd = () => { const id = ytId((el("rlLink") || {}).value), t = ((el("rlTitle") || {}).value || "").trim(); if (!id) { toast("Paste a YouTube link first"); return; } S.reels = S.reels || []; let r = S.reels.find(x => x.yt === id); if (!r) { r = { id: "r" + Date.now(), title: t || "Song " + (S.reels.length + 1), yt: id, keyShift: 0, plays: [], mod: Date.now() }; S.reels.push(r); save(); } reelOpen(r.id); };
-window.reelOpen = id => { leave(); view = "reel"; openReel = id; svOpen = true; svAuto = true; render(); };
+window.reelOpen = id => { leave(); view = "reel"; openReel = id; svOpen = true; svAuto = true; render(); scrollTo(0, 0); };
 window.reelDel = () => { const r = reel(); if (!r || !confirm("Remove " + r.title + " from Reels practice?")) return; svClose(); S.reels = S.reels.filter(x => x.id !== r.id); S.reelsGone = [...(S.reelsGone || []), r.id]; save(); go("setlist"); };
 window.reelKey = v => { const r = reel(); r.keyShift = +v; r.mod = Date.now(); save(); render(); };
 function svClose() { if (!sv) { svOpen = false; return; } if (sv.t0) svCommit(); svSaveRef(); scapStop(); try { sv.player && sv.player.destroy && sv.player.destroy(); } catch (e) {} const box = el("svDock"); if (box) { box.classList.add("hidden"); box.querySelector(".aspect-video").innerHTML = '<div id="svBox"></div>'; } sv = null; svOpen = false; }
@@ -1646,7 +1760,7 @@ function svPaint(light) {
 function vReel() {
   const s = reel(); if (!s) return '<div class="card">Not found. <button class="btn sm" onclick="go(\'setlist\')">← Songs</button></div>';
   const ch = svChords(s.yt).map(x => tr1(x, s.keyShift || 0, true)), plays = s.plays || [];
-  return `<div class="card !border-accent"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button><a class="dim text-xs underline cursor-pointer" onclick="reelDel()">Remove</a></div>
+  return `<div class="card !border-accent"><div class="row justify-between"><button class="btn sm" onclick="backList()">← Songs</button><a class="dim text-xs underline cursor-pointer" onclick="reelDel()">Remove</a></div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim text-[13px]">Reels practice · sing raw with the original song, voice only</div>
     <div id="coNow" class="mt-3"></div><div class="mt-3">${clockBox("reels")}</div>
     <div id="svLearnState" class="mt-3"></div>
