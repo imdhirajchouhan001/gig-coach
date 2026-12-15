@@ -139,7 +139,7 @@ h2 > .ic, summary > .ic { color: rgb(var(--c-accent)); }
       <details class="text-[13px] mt-2"><summary class="cursor-pointer dim">What do these mean?</summary><ul class="pl-5 mt-1 list-disc"><li>Mic level green: tool hears your voice. Sit at your normal distance.</li><li>Guitar: drag right if tool does not hear your chords.</li><li>Green band: your strong notes, F♯3–B3.</li><li>Red band: notes where voice can break, C4–E4.</li><li>Purple line: note to sing.</li><li>Use headphones with tanpura and harmonium.</li></ul></details>
     </div>
     <div class="card"><label class="flex items-start gap-2 cursor-pointer"><input id="echoIn" type="checkbox" class="!w-auto mt-1" checked onchange="echo_(this.checked)"><span><b>Remove speaker sound from microphone</b><span class="dim text-xs block">Works by itself. With earphones it switches off, so tool hears even soft humming. On speaker it removes tanpura and tabla sound.</span></span></label></div>
-    <div class="card"><b>Volume</b><div class="dim text-xs mb-2">Drag right = louder. 0 = silent.</div><div class="grid gap-2"><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tanpura</span><input id="volIn_tan" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tan',this.value)"><span id="vol_tan" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Harmonium</span><input id="volIn_harm" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('harm',this.value)"><span id="vol_harm" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tabla</span><input id="volIn_tabla" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tabla',this.value)"><span id="vol_tabla" class="dim w-8 text-right">80</span></label></div></div>
+    <div class="card"><b>Volume</b><div class="dim text-xs mb-2">Drag right = louder. 0 = silent.</div><div class="grid gap-2"><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tanpura</span><input id="volIn_tan" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tan',this.value)"><span id="vol_tan" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Piano</span><input id="volIn_piano" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('piano',this.value)"><span id="vol_piano" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Harmonium</span><input id="volIn_harm" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('harm',this.value)"><span id="vol_harm" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tabla</span><input id="volIn_tabla" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tabla',this.value)"><span id="vol_tabla" class="dim w-8 text-right">80</span></label></div></div>
     <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples. Voice pitch: SwiftF0 by Lars Nieradzik (MIT).</div>
   </aside>
 </div>
@@ -468,7 +468,7 @@ function tick() {
 }
 function onPitch(m) {
   hist.push(m); if (hist.length > 250) hist.shift();
-  if (capture) capture.frames.push(m);
+  if (capture && !(capture.hold > Date.now())) capture.frames.push(m);
   listeners.forEach(f => f(m));
   drawMeter(m);
 }
@@ -509,7 +509,7 @@ function bus(k) { if (!VB[k]) { VB[k] = ac.createGain(); VB[k].gain.value = volO
 window.vol_ = (k, v) => { S.vol = S.vol || {}; S.vol[k] = +v; if (VB[k]) VB[k].gain.value = v / 80; const e = el("vol_" + k); if (e) e.textContent = v; save(); };
 window.echo_ = async on => { S.echo = on; save(); if (micOn) { await micToggle(); await micToggle(); } toast(on ? "Speaker sound removal is on" : "Speaker sound removal is off"); };
 window.boost_ = v => { S.mboost = +v; if (micGain) micGain.gain.value = +v; const e = el("boostTxt"); if (e) e.textContent = v + "×"; save(); };
-function volPaint() { const bi = el("boostIn"), bt2 = el("boostTxt"); if (bi) bi.value = S.mboost || 4; if (bt2) bt2.textContent = (S.mboost || 4) + "×"; const ec = el("echoIn"); if (ec) ec.checked = S.echo !== false; ["tan", "harm", "tabla"].forEach(k => { const i = el("volIn_" + k), e = el("vol_" + k); if (i) i.value = volOf(k); if (e) e.textContent = volOf(k); }); }
+function volPaint() { const bi = el("boostIn"), bt2 = el("boostTxt"); if (bi) bi.value = S.mboost || 4; if (bt2) bt2.textContent = (S.mboost || 4) + "×"; const ec = el("echoIn"); if (ec) ec.checked = S.echo !== false; ["tan", "piano", "harm", "tabla"].forEach(k => { const i = el("volIn_" + k), e = el("vol_" + k); if (i) i.value = volOf(k); if (e) e.textContent = volOf(k); }); }
 async function loadInst(n) { if (n === "reed_organ" || SF.inst[n] || !window.Soundfont) return; try { SF.inst[n] = await Soundfont.instrument(ac, n, { soundfont: "MusyngKite", destination: bus("harm") }); } catch (e) {} }
 function loadSounds() {
   ac = ac || new AudioContext(); ac.resume();
@@ -960,14 +960,40 @@ function songKey(s, page) {
 const onPage = s => phOnly(s) || (PHK.has(s.id) && phTab === "photo");
 const keyMap = (K, t) => K.list.slice(0, 8).map(c => `<span class="whitespace-nowrap"><b>${esc(c)}</b> becomes <b>${esc(tr1(c, t, true))}</b></span>`).join(", ");
 const capoTxt = K => K.capo === null ? "Capo ?" : "Capo " + K.capo;
-const saBtn = s => `<button class="btn ${drone ? "primary" : ""}" onclick="songDrone()">${drone ? "Stop tanpura" : "Play tanpura"}</button>`;
+/* piano: home chord again and again as a guide, or one chord or one note on a tap */
+let piano = null;
+const pianoBtn = sm => `<button class="btn ${sm} ${piano ? "primary" : ""}" onclick="pianoToggle()">${piano ? "Stop piano" : "Play piano"}</button>`;
+const tanBtn = () => `<button class="btn sm ${drone ? "primary" : ""}" onclick="songDrone()">${drone ? "Stop tanpura" : "Tanpura"}</button>`;
+async function pianoLoad() {
+  ac = ac || new AudioContext(); ac.resume(); if (SF.piano) return true; if (!window.Soundfont) { toast("Piano needs internet the first time"); return false; }
+  try { SF.piano = await Soundfont.instrument(ac, "acoustic_grand_piano", { soundfont: "MusyngKite", destination: bus("piano") }); return true; } catch (e) { toast("Piano did not load. Check internet, then press again."); return false; }
+}
+let pianoOn = [];
+const pianoHush = () => { pianoOn.forEach(n => { try { n.stop(); } catch (e) {} }); pianoOn = []; };
+const pianoHit = notes => { pianoHush(); pianoOn = notes.map((m, i) => SF.piano.play(m, ac.currentTime + i * 0.02, { gain: i ? 1.1 : 1.4, duration: 4 })); };
+/* notes of a chord: low root, then root, third and fifth near the singing range */
+const chordTri = c => { const b = pcOf(c), d = /dim/.test(c); return [0, isMin(c) || d ? 3 : 4, d ? 6 : 7].map(x => b + x); };
+const chordMidi = c => { const t = chordTri(c), b = saMidi(t[0]); return [b - 12 < 33 ? b : b - 12, ...t.map(x => b + x - t[0]), b + 12]; };
+const chordNotes = c => chordTri(c).map(x => NOTE[x % 12]).join(" ");
+const homeMidi = K => K.home ? chordMidi(tr1(K.home, mod12(K.sa - pcOf(K.home)), true)) : [K.sa - 12, K.sa, K.sa + 7, K.sa + 12];
+function pianoStop() { if (piano) clearInterval(piano.t); piano = null; pianoHush(); }
+async function pianoStart() {
+  const me = piano = { song: openSong, t: 0 }; render(); if (!await pianoLoad()) { if (piano === me) { piano = null; render(); } return; } if (piano !== me) return;
+  const hit = () => { const s = cur(); if (s) pianoHit(homeMidi(songKey(s, onPage(s)))); }; hit(); me.t = setInterval(hit, 3600);
+}
+window.pianoToggle = () => { if (piano) { pianoStop(); render(); } else pianoStart(); };
+window.pianoTap = async (c, note) => { if (piano) { pianoStop(); render(); } if (await pianoLoad()) pianoHit(note === undefined ? chordMidi(c) : [note]); };
 window.songDrone = () => { droneToggle(); render(); };
 /* same tanpura, new Sa */
-const droneAgain = () => { if (drone) { droneToggle(); droneToggle(); } };
+const droneAgain = () => { if (piano) { pianoStop(); pianoStart(); } if (drone) { droneToggle(); droneToggle(); } };
 window.saStep = d => { const s = cur(); s.sa = mod12(songKey(s, onPage(s)).sa + d); s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
 window.saReset = () => { const s = cur(); delete s.sa; s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
 window.homeSet = v => { const s = cur(); if (v) s.home = v; else delete s.home; delete s.sa; s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
-window.saTest = async () => { if (!capture && !drone) droneToggle(); await takeToggle(); };
+window.saTest = async () => {
+  if (capture) return takeToggle(); if (piano) pianoStop(); const ok = await pianoLoad(); await takeToggle(); const s = cur();
+  /* piano plays once first; listening starts after it, so its notes are not counted as voice */
+  if (capture && ok && s) { capture.hold = Date.now() + 3500; pianoHit(homeMidi(songKey(s, onPage(s)))); setTimeout(pianoHush, 3000); }
+};
 /* after the voice test: move Sa so the highest part stays below the break zone */
 function saFit(s, t) {
   if (t.secs < 8) { toast("Sing at least 10 seconds, then press Done"); return; }
@@ -981,16 +1007,17 @@ function saFit(s, t) {
 }
 function keyCard(s) {
   const pg = onPage(s), K = songKey(s, pg), NM = ["Sa", "Re", "Ga", "Ma", "Pa", "Dha", "Ni"], st = K.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11], big = (a, b) => `<div><div class="dim text-xs">${a}</div><div class="text-2xl font-bold text-accent">${b}</div></div>`;
-  return `<div class="card" id="keyCard"><div class="row justify-between"><h2 class="m-0">Scale for your voice</h2>${saBtn(s)}</div>
+  return `<div class="card" id="keyCard"><div class="row justify-between"><h2 class="m-0">Scale for your voice</h2><div class="row">${tanBtn()}${pianoBtn("")}</div></div>
     <div class="row !gap-8 mt-2">${big("YOUR SA", NOTE[K.sa % 12])}${K.home ? big("CAPO", K.capo ? "Fret " + K.capo : "0 (no capo)") + big("SCALE", NOTE[K.sa % 12] + (K.minor ? " minor" : " major")) : ""}</div>
     ${K.home ? `<div class="mt-2">${K.tr && pg ? `Change chords: ${keyMap(K, K.tr)}.` : pg ? "Play the chords printed on your page." : K.bare ? `Works with a chord sheet where ${esc(K.home)} is home chord. Sheet chords: ${K.tr ? "press " + esc(tr1(K.home, K.tr)) + " shape for " + esc(K.home) : "play as written"}.` : "Chords below are already changed for this capo."}</div>
     ${K.alt !== undefined ? `<div class="mt-1 dim text-[13px]">Fret ${K.capo} too high for your guitar? Use ${K.alt ? "capo " + K.alt : "no capo"} and change chords: ${keyMap(K, K.sound - K.alt)}.</div>` : ""}
-    <div class="row mt-2 !gap-1.5">${st.map((x, i) => `<span class="pill !text-sm ${i ? "" : "s2"}">${NM[i]} <b>${NOTE[(K.sa + x) % 12]}</b></span>`).join("")}</div><div class="dim text-xs mt-1">Main notes to sing. A song can touch one or two other notes.</div>`
+    <div class="row mt-2 !gap-1.5">${st.map((x, i) => `<button class="btn sm ${i ? "" : "!border-accent"}" onclick="pianoTap(null,${K.sa + x})">${NM[i]} <b>${NOTE[(K.sa + x) % 12]}</b></button>`).join("")}</div><div class="dim text-xs mt-1">Notes to sing. Press a note to hear it on piano. A song can touch one or two other notes.</div>
+    ${K.bare ? "" : `<div class="mt-3"><b>Song chords on piano</b></div><div class="row mt-1.5 !gap-1.5">${K.list.slice(0, 12).map(c => [tr1(c, K.tr, true), tr1(c, K.sound, true)]).map(([g, p]) => `<button class="btn sm" onclick="pianoTap('${p}')"><b>${esc(g)}</b> <span class="dim font-normal">${chordNotes(p)}</span></button>`).join("")}</div><div class="dim text-xs mt-1">Press a chord to hear it. First is the guitar chord you play${K.capo ? " with capo " + K.capo : ""}. Next to it are the notes you hear. Sing one of these notes.</div>`}`
     : `<div class="mt-2"><b>Pick home chord to get capo.</b> Home chord is the chord where the song feels finished. Often it is the last chord.</div>`}
-    ${capture ? `<div class="mt-3 p-3 rounded-lg bg-panel2"><b>Sing the highest part now, no guitar.</b> Follow the tanpura. 10 seconds or more.</div>` : ""}
+    ${capture ? `<div class="mt-3 p-3 rounded-lg bg-panel2"><b>Sing the highest part now, no guitar.</b> Piano plays your scale once. Sing after it stops, 10 seconds or more.</div>` : ""}
     <div class="row mt-3"><button class="btn ${capture ? "primary" : ""}" onclick="saTest()">${capture ? "Done" : "Check with my voice"}</button><button class="btn sm" onclick="saStep(-1)">Lower</button><button class="btn sm" onclick="saStep(1)">Higher</button>${s.sa !== undefined ? '<button class="btn sm" onclick="saReset()">Reset</button>' : ""}
       <label class="row !gap-1.5 text-[13px]"><span class="dim">Home chord</span><select class="!w-[90px]" aria-label="Home chord of this song" onchange="homeSet(this.value)"><option value="">${K.home ? "auto" : "pick"}</option>${SH.flatMap(n => [n, n + "m"]).map(n => `<option ${K.home && tr1(K.home, 0) === n || (s.home === n) ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
-    <div class="text-[13px] mt-2 ${s.saMsg ? "" : "dim"}">${s.saMsg ? esc(s.saMsg) : K.home && !K.sure ? "Home chord is a guess. If tanpura does not match the song, change Home chord." : "First setting uses your own Sa (" + NOTE[sa() % 12] + "). Check with my voice makes it exact."}</div></div>`;
+    <div class="text-[13px] mt-2 ${s.saMsg ? "" : "dim"}">${s.saMsg ? esc(s.saMsg) : K.home && !K.sure ? "Home chord is a guess. If piano does not match the song, change Home chord." : "First setting uses your own Sa (" + NOTE[sa() % 12] + "). Check with my voice makes it exact."}</div></div>`;
 }
 /* ---------- chord detection (Goertzel chroma, own code) ---------- */
 let hann = null;
@@ -1466,6 +1493,7 @@ function render() {
   coNowPaint();
   svAfterRender();
   if (drone && drone.song && (view !== "song" || openSong !== drone.song)) droneToggle();
+  if (piano && (view !== "song" || openSong !== piano.song)) pianoStop();
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
 const leave = () => { resCard = null; clearTimeout(coNextT); coHush(); coRunIds = []; svClose(); if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
@@ -1676,7 +1704,7 @@ const phTools = () => `<div class="row mt-2">${PH.u.map((_, i) => `<span class="
 function fitCard(s, hasPh, rec) {
   const FK = songKey(s, true);
   return `<div class="card !p-1.5 !mb-3" id="fitCard"><div class="row justify-between px-1"><div class="row min-w-0"><button class="btn sm" onclick="backList()">← Songs</button>${favBtn(s)}<b class="text-lg">${esc(s.title)}</b><span class="dim text-[13px]">${esc(s.from)}</span></div>
-    <div class="row"><b class="text-accent whitespace-nowrap">Sa ${NOTE[FK.sa % 12]} · ${capoTxt(FK)}</b><button class="btn sm ${drone ? "primary" : ""}" onclick="songDrone()">${drone ? "Stop tanpura" : "Play tanpura"}</button><button class="btn sm ${fitAll ? "primary" : ""}" onclick="fitSet(true)">Whole song</button><button class="btn sm ${fitAll ? "" : "primary"}" onclick="fitSet(false)">Big letters</button><button class="btn sm" id="fsBtn" onclick="fullScr()">${document.fullscreenElement ? "Exit full screen" : "Full screen"}</button>
+    <div class="row"><b class="text-accent whitespace-nowrap">Sa ${NOTE[FK.sa % 12]} · ${capoTxt(FK)}</b>${pianoBtn("sm")}<button class="btn sm ${fitAll ? "primary" : ""}" onclick="fitSet(true)">Whole song</button><button class="btn sm ${fitAll ? "" : "primary"}" onclick="fitSet(false)">Big letters</button><button class="btn sm" id="fsBtn" onclick="fullScr()">${document.fullscreenElement ? "Exit full screen" : "Full screen"}</button>
       ${rec && !fitAll ? `<span class="dim text-[13px]">Speed</span><input type="range" min="0" max="12" value="${paSpd(s)}" aria-label="Page moving speed" class="!w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)">` : ""}${rec ? `<button class="btn primary" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button>` : ""}</div></div>
     ${pa && rec ? `<div class="flex items-center gap-6 mt-1 px-1 h-[52px] overflow-hidden"><div class="flex gap-6 flex-none" id="paLive"></div><div class="text-[13px] min-w-0"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div></div>` : ""}
     <div id="paPhoto" data-fit="${fitAll ? "all" : "big"}" class="mt-1.5 rounded-lg bg-white ${fitAll ? "overflow-hidden" : "overflow-auto"}">${!hasPh ? '<div class="p-4 text-black">Opening your page…</div>' : fitAll ? "" : phImgs()}</div></div>`;
