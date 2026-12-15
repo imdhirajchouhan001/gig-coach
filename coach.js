@@ -320,7 +320,7 @@ function coNextHTML() { const n = resCard && resCard.next; return n ? `<div clas
 const coAvg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
 /* earlier scores of the same thing, oldest first */
 function coPast() {
-  if (view === "lesson") { const id = LESSONS[lsIdx()][0]; return (S.lessons || []).filter(x => x.v === id && x.m && x.acc !== null).map(x => x.acc); }
+  if (view === "lesson") { const id = LESSONS[lsIdx()][0], a = (S.lessons || []).filter(x => x.v === id); return refOf(id) ? a.filter(x => x.m && x.acc !== null).map(x => x.acc) : a.filter(x => x.st !== undefined).map(x => x.st); }
   if (view === "reel") { const r = reel(); return ((r && r.plays) || []).map(p => p.acc).filter(x => x !== null && x !== undefined); }
   if (view === "riyaz") return S.drills.filter(x => x.kind === "riyaz").map(x => x.score);
   if (view === "song") { const g = cur(); return ((g && g.plays) || []).map(p => p.key).filter(x => x !== null && x !== undefined); }
@@ -337,7 +337,7 @@ function coNowData() {
       r.forEach((m, k) => { if (m === null) return; const s = (i0 + k) * CO_STEP, l = bars[bars.length - 1]; if (l && l.e === s && Math.abs(l.m - m) <= 0.5) l.e += CO_STEP; else bars.push({ m, s, e: s + CO_STEP }); });
       u = tr.map(([q, m]) => { if (m === null) return [q, null]; const k = Math.floor(q / CO_STEP), b = coNear(rf.n, k, m, sh); if (!b) return [q, null]; const base = r[k - i0] ?? r.find(v => v !== null) ?? b.r; return [q, base + coD(b.r, base) + b.d]; });
       lab = m => coName(m + sh); const z = coScore(st.tr.slice(-500), rf.n, sh); now = z.tot >= 25 ? Math.round(z.ok / z.tot * 100) : null; all = st.tot >= 25 ? Math.round(st.ok / st.tot * 100) : null;
-    }
+    } else if (view === "lesson") { const f = []; let n = 0, k = 0; st.frames.slice(-162).forEach(m => { f.push(m); const z = lsSteady(f); if (z !== null) { n++; if (z) k++; } }); now = n >= 25 ? Math.round(k / n * 100) : null; all = st.stN >= 25 ? Math.round((st.stOk || 0) / st.stN * 100) : null; }
   } else if (view === "riyaz" && rz) {
     t = ac.currentTime; bars = rz.bars.filter(b => b.e > t - back && b.s < t + ahead); lab = coSw; const near = q => rz.bars.find(b => q >= b.s && q < b.e);
     const z = rz.tr.slice(-500).map(([q, m]) => { const b = m === null ? null : near(q); return b && b.sing && q - b.s > 0.12 ? Math.abs(coD(m, b.m)) <= 0.25 : null; }).filter(x => x !== null); now = z.length >= 25 ? Math.round(z.filter(Boolean).length / z.length * 100) : null; all = rz.tot >= 25 ? Math.round(rz.ok / rz.tot * 100) : null;
@@ -355,7 +355,7 @@ function coNowPaint() {
   const e = el("coNow"); if (!e) return; const past = coPast(), d = coNowData(), last = past[past.length - 1], best = past.length ? Math.max(...past) : null;
   if (!d && !past.length) { e.innerHTML = ""; return; } const cmp = d && d.all !== null && last !== undefined ? d.all - last : null;
   const box = (l, v, c) => `<div><div class="dim text-xs">${l}</div><div class="text-2xl font-bold tabular-nums ${c}">${v === null || v === undefined ? "–" : v + "%"}</div></div>`;
-  e.innerHTML = `<div class="row !gap-5 items-end mb-2">${d ? box("RIGHT NOW", d.now, accCls(d.now)) + box("THIS TIME", d.all, accCls(d.all)) : ""}${box("LAST TIME", last, "dim")}${box("BEST", best, "dim")}${cmp === null ? "" : `<div class="font-semibold pb-1 ${cmp >= 0 ? "good" : "bad"}">${cmp === 0 ? "Same as last time" : (cmp > 0 ? "▲ " : "▼ ") + Math.abs(cmp) + (cmp > 0 ? " better" : " lower") + " than last time"}</div>`}<div class="ml-auto">${coSpark(past.slice(-10))}</div></div>` + (d ? coChart({ bars: d.bars, u: d.u, T: d.T, now: d.t, slack: 0.5, h: 190 }) : "");
+  e.innerHTML = `<div class="row !gap-5 items-end mb-2">${d ? box(view === "lesson" && !refOf(LESSONS[lsIdx()][0]) ? "STEADY NOW" : "RIGHT NOW", d.now, accCls(d.now)) + box("THIS TIME", d.all, accCls(d.all)) : ""}${box("LAST TIME", last, "dim")}${box("BEST", best, "dim")}${cmp === null ? "" : `<div class="font-semibold pb-1 ${cmp >= 0 ? "good" : "bad"}">${cmp === 0 ? "Same as last time" : (cmp > 0 ? "▲ " : "▼ ") + Math.abs(cmp) + (cmp > 0 ? " better" : " lower") + " than last time"}</div>`}<div class="ml-auto">${coSpark(past.slice(-10))}</div></div>` + (d ? coChart({ bars: d.bars, u: d.u, T: d.T, now: d.t, slack: 0.5, h: 190 }) : "");
 }
 setInterval(() => { if (typeof S !== "undefined" && S && (rz || pa || (ls && ls.t0) || (sv && sv.t0)) && !co) coNowPaint(); }, 150);
 
