@@ -1014,12 +1014,27 @@ window.paStart = async () => {
   pa = { t0: Date.now(), sound, pcs: new Set(sound.flatMap(chordPcs)), cf: 0, ch: 0, heard: "–", frames: [], chunks: [], speed: pa_speed, nt: 0, nh: 0, tr: [], pos: [] };
   try { pa.rec = new MediaRecorder(micStream); pa.rec.ondataavailable = e => pa && pa.chunks.push(e.data); pa.rec.start(1000); } catch (e) { pa.rec = null; }
   pa.t = setInterval(paTick, 200); render();
-  const box = el("paSheet"); if (box) box.scrollTop = 0;
+  const box = el("paSheet") || el("paPhoto"); if (box) box.scrollTop = 0; paGlide();
 };
 let pa_speed = 4;
+/* page speed for one song: 4 = whole page passes in 3.5 minutes. Kept for each song. */
+const paSpd = s => s.pspd === undefined ? 4 : s.pspd;
+const setSpd = (v, done) => { if (hasPhView()) { cur().pspd = +v; if (done) { cur().mod = Date.now(); save(); } } else pa_speed = +v; };
+const hasPhView = () => !!el("paPhoto");
+/* moves the lyrics photo smoothly on every screen frame while recording; a finger or mouse scroll moves the starting point */
+function paGlide() {
+  let at = null, last = null, was = null;
+  const step = now => {
+    if (!pa) return; requestAnimationFrame(step); const b = el("paPhoto"), s = cur(); if (!b || !s) { at = null; return; }
+    if (at === null || b !== was || Math.abs(b.scrollTop - at) > 2) at = b.scrollTop;
+    const dt = last === null ? 0 : Math.min(1, (now - last) / 1000); was = b; last = now;
+    at = Math.min(b.scrollHeight - b.clientHeight, at + (b.scrollHeight - b.clientHeight) / 210 * paSpd(s) / 4 * dt); b.scrollTop = at;
+  };
+  requestAnimationFrame(step);
+}
 function paTick() {
   if (analyser2) { analyser2.getFloatTimeDomainData(buf2); const d = detectChord(buf2, ac.sampleRate); if (d) { pa.cf++; pa.heard = d.name; const okc = pa.sound.some(w => chordMatch(d.name, w)); if (okc) pa.ch++; const g = el("paChordHear"); if (g) { g.textContent = okc ? "Guitar: ✓ Right. " + d.name + " is a chord of this song." : "Guitar: ✗ I hear " + d.name + ". Not a chord of this song."; g.className = okc ? "good font-semibold" : "bad font-semibold"; } } }
-  const box = el("paSheet"); if (box) { box.scrollTop += pa_speed * 0.5; pa.pos.push([(Date.now() - pa.t0) / 1000, (box.scrollTop + box.clientHeight * 0.4) / box.scrollHeight]); } const bp = el("paPhoto"); if (bp) bp.scrollTop += pa_speed * 0.5;
+  const box = el("paSheet"); if (box) { box.scrollTop += pa_speed * 0.5; pa.pos.push([(Date.now() - pa.t0) / 1000, (box.scrollTop + box.clientHeight * 0.4) / box.scrollHeight]); }
   const b = el("paLive"); if (!b) return;
   const fr = pa.frames, inKey = fr.length ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null;
   b.innerHTML = `<span><span class="dim text-xs">TIME</span><br><b class="text-xl">${fmt(Math.floor((Date.now() - pa.t0) / 1000))}</b></span><span><span class="dim text-xs">CHORD I HEAR</span><br><b class="text-xl">${esc(pa.heard)}</b></span>
@@ -1404,7 +1419,7 @@ window.phBig = i => { const d = document.createElement("div"); d.className = "fi
 window.phPack = async inp => {
   const files = [...inp.files]; inp.value = ""; let n = 0, had = 0, miss = [];
   for (const f of files) { let j = null; try { j = JSON.parse(await f.text()); } catch (e) {} if (!j || !j.gigPhotos) { toast("This is not a photo file"); continue; }
-    for (const it of j.gigPhotos) { const s = S.songs.find(x => norm(x.title) === norm(it.title)); if (!s) { miss.push(it.title); continue; } const arr = (await recGet("ph:" + s.id)) || []; if (arr.some(x => x.n === it.n)) { had++; continue; } try { arr.push({ b: await (await fetch(it.img)).blob(), n: it.n }); await phPut(s.id, arr); n++; } catch (e) { miss.push(it.title); } } }
+    for (const it of j.gigPhotos) { const s = S.songs.find(x => norm(x.title) === norm(it.title)); if (!s) { miss.push(it.title); continue; } const arr = (await recGet("ph:" + s.id)) || []; if (arr.some(x => x.n === it.n)) { had++; continue; } try { const pic = { b: await (await fetch(it.img)).blob(), n: it.n }, k = it.old ? arr.findIndex(x => x.n === it.old) : -1; if (k >= 0) arr[k] = pic; else arr.push(pic); await phPut(s.id, arr); n++; } catch (e) { miss.push(it.title); } } }
   PH.id = null; render(); toast(n + " photos added" + (had ? ", " + had + " were already there" : "") + (miss.length ? ". No song found for: " + miss.join(", ") : "")); return { n, had, miss };
 };
 /* song whose words are only in the photo: play chords as printed there, so no capo change */
@@ -1430,7 +1445,7 @@ function vSong() {
   const lp = paLast && paLast.id === s.id ? paLast : null, prev = lp ? plays[plays.length - 2] : null;
   const diff = (a, b) => a === null || !b || b === null || b === undefined ? "" : a > b ? ` <span class="good">▲ ${a - b}</span>` : a < b ? ` <span class="bad">▼ ${b - a}</span>` : " =";
   return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${showPh || only ? "Play chords as on your page" : c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${!showPh && c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
-      <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${pa_speed}" class="w-[100px] !p-0" oninput="pa_speed=+this.value"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
+      <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${showPh ? paSpd(s) : pa_speed}" class="w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div>` : ""}
     ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="row mt-3">${only ? "" : hasPh ? `<button class="btn sm ${showPh ? "primary" : ""}" onclick="phTab='photo';render()">My lyrics photo</button><button class="btn sm ${showPh ? "" : "primary"}" onclick="phTab='sheet';render()">My typed lyrics</button>` : L.trim() ? phAddBtn("Add lyrics photo") : `<span class="warn">Lyrics are not on this device.</span>${phAddBtn("Add lyrics photo")}${phLoadBtn()}`}</div>
     ${showPh ? phView() : only ? '<div class="dim mt-3">Opening your photo…</div>' : `<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div>`}</div>
