@@ -127,12 +127,12 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
       <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
       <div class="dim text-xs mt-1.5">Green band = power zone F♯3–B3. Red band = break zone C4–E4. Purple line = note to sing. Use headphones with tanpura and harmonium.</div>
     </div>
-    <div class="card"><label class="flex items-start gap-2 cursor-pointer"><input id="echoIn" type="checkbox" class="!w-auto mt-1" checked onchange="echo_(this.checked)"><span><b>Remove speaker sound from microphone</b><span class="dim text-xs block">Keep on when sound plays from speaker. Tool then scores your voice, not tanpura, tabla or video. Headphones still give cleanest score.</span></span></label></div>
+    <div class="card"><label class="flex items-start gap-2 cursor-pointer"><input id="echoIn" type="checkbox" class="!w-auto mt-1" checked onchange="echo_(this.checked)"><span><b>Remove speaker sound from microphone</b><span class="dim text-xs block">Works by itself. With earphones it switches off, so tool hears even soft humming. On speaker it removes tanpura and tabla sound.</span></span></label></div>
     <div class="card"><b>Volume</b><div class="dim text-xs mb-2">Drag right = louder. 0 = silent.</div><div class="grid gap-2"><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tanpura</span><input id="volIn_tan" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tan',this.value)"><span id="vol_tan" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Harmonium</span><input id="volIn_harm" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('harm',this.value)"><span id="vol_harm" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tabla</span><input id="volIn_tabla" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tabla',this.value)"><span id="vol_tabla" class="dim w-8 text-right">80</span></label></div></div>
     <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples. Voice pitch: SwiftF0 by Lars Nieradzik (MIT).</div>
   </aside>
 </div>
-<script src="coach.js?v=27"></script>
+<script src="coach.js?v=28"></script>
 <script>
 "use strict";
 /* ---------- data ---------- */
@@ -348,7 +348,7 @@ window.__detect = detectPitch;
 /* ---------- far-microphone voice pitch: SwiftF0 neural model (MIT, github.com/lars76/swift-f0), run by onnxruntime-web ----------
    Takes the last quarter second, evens out its loudness, and finds the voice in room noise. detectPitch above stays as fallback and for the tuner. */
 const ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
-const NP = { sess: null, p: null, busy: false, last: null, peak: 0, an: null, raw: null, ms: 0, WIN: 4096, AHEAD: 2 };
+const NP = { sess: null, p: null, busy: false, last: null, peak: 0, an: null, raw: null, ms: 0, WIN: 4096, AHEAD: 2, mode: "echo", bar: null, cal: [] };
 function npLoad() {
   return NP.p || (NP.p = (async () => {
     if (!window.ort) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = ORT + "ort.wasm.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("no library")); document.head.appendChild(sc); });
@@ -362,16 +362,44 @@ async function npDetect(raw, sr) {
   for (let i = 0; i < n; i++) { const q = off + i * step, k = Math.floor(q), f = q - k; x[i] = raw[k] * (1 - f) + (k + 1 < raw.length ? raw[k + 1] : raw[k]) * f; e += x[i] * x[i]; }
   const rms = Math.sqrt(e / n); if (rms < 1e-5) return null;
   let now = 0; for (let i = n - 1280; i < n; i++) now += x[i] * x[i]; now = Math.sqrt(now / 1280);
-  const g = Math.min(2000, 0.1 / rms); for (let i = 0; i < n; i++) x[i] *= g;
+  const loud = NP.mode === "gate" ? npLoud(x) : 0, g = Math.min(2000, 0.1 / rms); for (let i = 0; i < n; i++) x[i] *= g;
+  if (NP.mode === "gate" && npGate(loud)) return null;
   const f32 = v => new ort.Tensor("float32", Float32Array.of(v), []);
   const o = await NP.sess.run({ audio: new ort.Tensor("float32", x, [1, n]), fmin: f32(70), fmax: f32(700) });
   const c = o.confidence.data, j = c.length - 1 - NP.AHEAD;
   NP.peak *= 0.998; if (c[j] < 0.5) return null;
   /* 30 dB below your own recent singing = left-over speaker sound or echo, not you */
-  if (now < NP.peak * 0.03) return null; NP.peak = Math.max(NP.peak, now);
+  if (now < NP.peak * (NP.mode === "echo" ? 0.03 : 0.005)) return null; NP.peak = Math.max(NP.peak, now);
   return o.pitch.data[j];
 }
 window.__np = { NP, npLoad, npDetect };
+/* ---------- which way to listen ----------
+   Browser echo removal deletes soft steady humming together with the speaker sound (measured: about 5% of a soft hum survives next to a video).
+   ear  = earphones: no echo to remove, so take the plain microphone (97% of a soft hum heard).
+   gate = lesson video on speaker: plain microphone, video turned down, and only sound clearly louder than the video counts as you.
+   echo = the tool's own instruments on speaker: browser echo removal. */
+const EARS = /head\s?(phone|set)|ear\s?(phone|pod|bud)|airpod|buds|airdopes|rockerz|neckband/i;
+let outEar = false, micBusy = false;
+const earNow = list => { const o = list.filter(d => d.kind === "audiooutput"), d = o.find(x => x.deviceId === "default") || (o.length === 1 ? o[0] : null); return !!d && EARS.test(d.label); };
+async function outCheck() { try { outEar = S.out === "ear" ? true : S.out === "spk" ? false : earNow(await navigator.mediaDevices.enumerateDevices()); } catch (e) { outEar = S.out === "ear"; } return outEar; }
+const micWant = () => outEar || S.echo === false ? "ear" : view === "lesson" && ls && !ls.learn && !co ? "gate" : "echo";
+/* loudness in dB of the last 1/8 second, voice band only */
+function npLoud(x) { let lo = 0, hp = 0, e = 0; const n = x.length, a = 0.325, b = 0.031; for (let i = n - 3072; i < n; i++) { lo += a * (x[i] - lo); hp += b * (lo - hp); if (i >= n - 2048) e += (lo - hp) ** 2; } return 10 * Math.log10(e / 2048 + 1e-12); }
+/* first 4 seconds of video sound set the bar. true = this is not you */
+function npGate(db) {
+  if (NP.bar === null) { if (ls && ls.t0 && Date.now() - ls.t0 > 600 && db > -95) { NP.cal.push(db); if (NP.cal.length >= 90) { const q = NP.cal.slice().sort((a, b) => a - b); NP.bar = q[Math.floor(q.length * 0.95)] + 3; } } return true; }
+  return db < NP.bar;
+}
+const gateReset = () => { NP.bar = null; NP.cal = []; };
+const micNote = () => NP.mode !== "gate" ? "" : NP.bar === null ? "Stay quiet for 4 seconds. I am measuring the video sound." : "I cannot hear you over the video. Plug in earphones: then I hear even soft humming.";
+function lsVolume() {
+  if (!ls || !lsPlayer || !lsPlayer.setVolume || !lsPlayer.getVolume) return; const v = lsPlayer.getVolume();
+  if (NP.mode === "gate" && ls.vol === undefined) { ls.volWas = v; ls.vol = Math.min(v, 20); lsPlayer.setVolume(ls.vol); gateReset(); ls.volAt = Date.now(); }
+  else if (NP.mode === "gate" && v !== ls.vol && Date.now() - ls.volAt > 2500) { ls.vol = v; gateReset(); }
+  else if (NP.mode === "ear" && ls.vol !== undefined) { lsPlayer.setVolume(ls.volWas); ls.vol = undefined; }
+}
+async function micFit() { if (!micOn || micBusy) return; micBusy = true; try { await outCheck(); if (micOn && NP.mode !== micWant()) { await micToggle(); await micToggle(); } } finally { micBusy = false; } if (micOn && ls && ls.t0) lsVolume(); }
+setInterval(micFit, 1000);
 const hzToMidi = hz => 69 + 12 * Math.log2(hz / 440);
 const midiName = m => NOTE[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 const sa = () => (S && S.rz && S.rz.sa) || 47;
@@ -390,7 +418,9 @@ async function micToggle() {
   try {
     ac = ac || new AudioContext();
     await ac.resume();
-    const stream = micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: S.echo !== false, noiseSuppression: false, autoGainControl: S.echo !== false } });
+    const ask = () => { NP.mode = micWant(); const ec = NP.mode === "echo"; return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: ec, noiseSuppression: false, autoGainControl: ec } }); };
+    await outCheck(); let stream = await ask(); await outCheck(); /* device names are known only after permission */
+    if (NP.mode !== micWant()) { stream.getTracks().forEach(t => t.stop()); stream = await ask(); } micStream = stream; gateReset();
     analyser = ac.createAnalyser(); analyser.fftSize = 2048;
     const src0 = ac.createMediaStreamSource(stream), src = micGain = ac.createGain(); micGain.gain.value = S.mboost || 4; src0.connect(micGain); src.connect(analyser);
     const lp1 = ac.createBiquadFilter(), lp2 = ac.createBiquadFilter(); [lp1, lp2].forEach(f => { f.type = "lowpass"; f.frequency.value = 6500; }); NP.an = ac.createAnalyser(); NP.an.fftSize = 32768; NP.raw = new Float32Array(32768); NP.peak = 0; NP.last = null; src0.connect(lp1); lp1.connect(lp2); lp2.connect(NP.an); npLoad(); analyser2 = ac.createAnalyser(); analyser2.fftSize = 16384; src.connect(analyser2); buf2 = new Float32Array(16384);
@@ -1072,7 +1102,7 @@ const twoBig = d => { const m = dayMin(d), a = dayAcc(d); return `<div class="gr
   <div><div class="dim text-xs">ACCURACY TODAY</div><div class="big ${accCls(a)}">${a === null ? "–" : a + "%"}</div><div class="h-2.5 rounded-full bg-panel2 overflow-hidden mt-1"><div class="h-full rounded-full ${a !== null && a >= 70 ? "bg-good" : "bg-accent"}" style="width:${a || 0}%"></div></div><div class="dim text-[13px] mt-1">goal 70% · how right your notes and chords were</div></div></div>`; };
 function accBreak(d) {
   const av = a => { const v = a.filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null; };
-  const c = lastCheck(d), q = dayStats(d), les = av((S.lessons || []).filter(x => x.d === d).map(x => x.acc));
+  const c = lastCheck(d), q = dayStats(d), les = av((S.lessons || []).filter(x => x.d === d).map(lesA));
   const songs = S.songs.map(s => ({ s, p: (s.plays || []).filter(p => p.d === d) })).filter(x => x.p.length);
   const reels = (S.reels || []).map(r => ({ r, p: (r.plays || []).filter(p => p.d === d) })).filter(x => x.p.length), rl = av(reels.flatMap(x => x.p.map(p => p.acc)));
   const all = songs.flatMap(x => x.p), voice = av([c ? c.inTune : null, les, q.rs, q.ky, rl]), gtr = q.ch, strum = av(all.map(p => p.strum));
@@ -1092,7 +1122,7 @@ function accBreak(d) {
 const whyLine = () => `<div class="text-accent font-semibold">${esc(S.why || "Warm low voice. Old songs made new.")} <span class="dim font-normal">· Stage ${S.gigs.length + 1} of 40</span></div>`;
 let resCard = null;
 function showScore(title, score, note, fixes, line) { resCard = { title, score, note, fixes: fixes || [] }; if (fixes) coTell(score, resCard.fixes, line); render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
-const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); if (k === "reels") { const a = (S.reels || []).flatMap(r => (r.plays || []).filter(p => p.d === d && p.acc !== null && p.acc !== undefined).map(p => p.acc)); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } if (k === "voice") { const a = (S.lessons || []).filter(x => x.d === d && x.acc !== null).map(x => x.acc); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
+const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); if (k === "reels") { const a = (S.reels || []).flatMap(r => (r.plays || []).filter(p => p.d === d && p.acc !== null && p.acc !== undefined).map(p => p.acc)); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } if (k === "voice") { const a = (S.lessons || []).filter(x => x.d === d && x.m && x.acc !== null).map(x => x.acc); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
 function stepMeter(d, k) {
   const b = BLOCKS.find(q => q[0] === k), sec = blockSec(d, k), pct = Math.min(100, sec / (b[2] * 60) * 100), acc = stepAcc(d, k), run = (bt && bt.key === k) || (k === "riyaz" && rz);
   return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5"><div class="basis-full sm:basis-0 sm:flex-1 h-2.5 rounded-full bg-panel2 overflow-hidden"><div class="h-full rounded-full ${pct >= 100 ? "bg-good" : "bg-accent"}" style="width:${pct}%"></div></div>
@@ -1313,6 +1343,7 @@ function vMore() {
     <div class="dim text-[13px] mt-1">Sign in above, and phone shows same progress as computer.</div></div>
   <div class="card"><div class="row"><span class="dim text-[13px]">Name shown on score card</span><input class="flex-1 min-w-[140px]" value="${esc(S.name || "")}" placeholder="Your name" onchange="S.name=this.value.trim();save()"></div>
     <label class="row mt-2 text-[13px] cursor-pointer"><input type="checkbox" class="!w-auto" ${S.say === false ? "" : "checked"} onchange="S.say=this.checked;save();if(!this.checked)coHush()"> Coach speaks my mistakes after practice</label>
+    <label class="row mt-2 text-[13px]">I listen with <select class="!w-auto" onchange="S.out=this.value;save();micFit()">${[["auto", "Find by itself"], ["ear", "Earphones"], ["spk", "Speaker"]].map(([k, n]) => `<option value="${k}" ${(S.out || "auto") === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
     <div class="row mt-2"><span class="dim text-[13px]">Why me, in one line</span><input class="flex-1 min-w-[220px]" value="${esc(S.why || "")}" placeholder="Warm low voice. Old songs made new." onchange="S.why=this.value.trim();save()"></div>
     <div class="dim text-xs mt-1.5">Shown on top of Today and on every score card. One sentence a stranger can repeat about you. Change it when you find a truer one.</div></div><div class="card"><h2>More</h2>${b("guitar", "Guitar routine", "15 minutes: warm-up, chord changes, rhythm, technique. Barre help. Theory.")}${b("office", "Lyrics by heart", "For phone, away from guitar. No sound.")}${b("tools", "Tuner, metronome, slow-down player", "Small helpers.")}${b("gig", "Gig night", "Big-text song sheets on stage, request list, gig log.")}</div>`;
 }
@@ -1419,7 +1450,7 @@ window.svLearn = async () => {
   if (sv.t0) { sv.userPause = true; sv.player.pauseVideo(); svCommit(); } if (S.sref && S.sref[sv.vid]) delete S.sref[sv.vid]; sv.cap = {}; sv.ccap = {}; scap.ticks = scap.loud = scap.found = 0; sv.learn = true; sv.retry = 0; sv.player.seekTo(0, true); sv.player.playVideo(); svPaint();
 };
 window.svFinish = ended => {
-  if (!sv) return; svCommit(); svSaveRef(); const s = (S.reels || []).find(x => x.id === sv.sid), rf = sref(sv.vid), rv = s && rf && sv.sec >= 30 ? coReview("reels", s.title, sv.vid, sv.tr, rf.n, s.keyShift || 0) : null; if (rv) { sv.auto = rv.auto; Object.assign(sv, rv.sc); } const sec = sv.sec, tot = sv.tot, acc = tot >= 50 ? Math.round(sv.ok / tot * 100) : null, hi = sv.hi, lo = sv.lo, dur = svDur() || sec;
+  if (!sv) return; svCommit(); svSaveRef(); const s = (S.reels || []).find(x => x.id === sv.sid), rf = sref(sv.vid), rv = s && rf && sv.sec >= 30 ? coReview("reels", s.title, sv.vid, sv.tr, rf.n, s.keyShift || 0) : null; if (rv) { sv.auto = rv.auto; Object.assign(sv, rv.sc); } const sec = sv.sec, tot = sv.tot, acc = tot >= 50 && sv.nh >= sv.nt * 0.15 ? Math.round(sv.ok / tot * 100) : null, hi = sv.hi, lo = sv.lo, dur = svDur() || sec;
   const heard = sv.nt >= 50 ? Math.round(sv.nh / sv.nt * 100) : null, map = lsMapArr(sv.seg, dur);
   sv.sec = 0; sv.ok = sv.tot = sv.hi = sv.lo = sv.nt = sv.nh = 0; sv.seg = {}; sv.tr = [];
   if (sec < 30 || !s) { save(); svPaint(); toast("Under 30 seconds: not counted."); return; }
@@ -1629,6 +1660,8 @@ const LSETS = { mix: { name: "Unique mix", list: [
 let LESSONS = LSETS.mix.list;
 const lsSetKey = () => (S.lsSet && LSETS[S.lsSet]) ? S.lsSet : "mix";
 window.lsSetPick = k => { if (!LSETS[k] || (ls && ls.learn)) return; if (ls) lsCommit(); S.lsSet = k; save(); LESSONS = LSETS[k].list; ls = null; lsPlayer = null; lsPick = null; lsAuto = true; render(); };
+/* a lesson score counts only when the tool knew the notes of the video */
+const lesA = x => x.m ? x.acc : null;
 let lsAuto = false, ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
 const STEP = 0.5, med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
 const pcDiff = (a, b) => { let d = (a - b) % 12; if (d > 6) d -= 12; if (d < -6) d += 12; return d; };
@@ -1681,18 +1714,18 @@ function lsPaint() {
   const cb = el("capBtn"), cs = el("capState"), id = ls ? LESSONS[ls.i][0] : null;
   if (cb) cb.textContent = cap ? "Stop hearing video" : "Let tool hear this video";
   const cf = el("capFull"), cd = el("capDone"); if (cf && cd && id && !capMsg) { const known = refKnown(id) >= 80 && !cap; if (known && !cf.dataset.open) { cf.classList.add("hidden"); cd.classList.remove("hidden"); } }
-  if (cs && id) { const k = refKnown(id); cs.innerHTML = capMsg ? `<span class="warn">${capMsg}</span>` : cap ? '<span class="good font-semibold">Tool hears video now. It learns notes while video plays.</span>' : k ? `Video notes learned: <b>${k}%</b> of this video${BUILT[id] ? " (built into tool)" : ""}. Your notes are checked against them. ${k >= 90 && !BUILT[id] ? '<a class="underline cursor-pointer" onclick="refDownload()">Save notes file</a>' : ""}` : "Video notes not learned yet. Score shows only how steady your notes are."; }
-  if (h && !(ls && ls.t0)) { h.textContent = micErr ? "Microphone is blocked. Video plays, but no score." : "Best with headphones. On speaker, tool removes video sound from microphone, but not perfectly."; h.className = micErr ? "bad" : "dim"; }
+  if (cs && id) { const k = refKnown(id); cs.innerHTML = capMsg ? `<span class="warn">${capMsg}</span>` : cap ? '<span class="good font-semibold">Tool hears video now. It learns notes while video plays.</span>' : k ? `Video notes learned: <b>${k}%</b> of this video${BUILT[id] ? " (built into tool)" : ""}. Your notes are checked against them. ${k >= 90 && !BUILT[id] ? '<a class="underline cursor-pointer" onclick="refDownload()">Save notes file</a>' : ""}` : "Video notes not learned yet. Time counts, but no score."; }
+  if (h && !(ls && ls.t0)) { h.textContent = micErr ? "Microphone is blocked. Video plays, but no score." : "Best with earphones: tool hears even soft humming. On speaker, tool turns the video down to hear you."; h.className = micErr ? "bad" : "dim"; }
 }
 window.lsToggle = async () => { if (!lsPlayer || !lsPlayer.playVideo) { toast("Video is still loading. Or press play on video itself."); return; } if (ls && ls.t0) { lsPlayer.pauseVideo(); return; } if (!micOn) await micToggle(); lsPlayer.playVideo(); lsPaint(); };
 window.lsFinish = ended => {
-  if (!ls) return; lsCommit(); const L = LESSONS[ls.i], rf = refOf(L[0]), rv = rf && ls.sec >= 60 ? coReview("voice", L[1], L[0], ls.tr, rf.n, 0) : null; if (rv && rv.sc.tot >= 50) Object.assign(ls, rv.sc); if (rv) coRunIds.push(...rv.ids); const a = analyse(ls.frames), match = ls.tot >= 50, acc = match ? Math.round(ls.ok / ls.tot * 100) : a && a.inTune !== null ? a.inTune : null, sec = ls.sec, hi = ls.hi, lo = ls.lo, tot = ls.tot;
+  if (!ls) return; lsCommit(); const L = LESSONS[ls.i], rf = refOf(L[0]), due = rf ? ls.tr.filter(x => rf.n[Math.floor(x[0] / STEP)]).length : 0, fair = due > 0 && ls.tot >= 50 && ls.tot >= due * 0.2, rv = fair && ls.sec >= 60 ? coReview("voice", L[1], L[0], ls.tr, rf.n, 0) : null; if (rv && rv.sc.tot >= 50) Object.assign(ls, rv.sc); if (rv) coRunIds.push(...rv.ids); const heardS = ls.frames.length ? Math.round(ls.sec * ls.frames.filter(x => x !== null).length / ls.frames.length) : 0, match = fair, acc = match ? Math.round(ls.ok / ls.tot * 100) : null, sec = ls.sec, hi = ls.hi, lo = ls.lo, tot = ls.tot;
   if (sec < 60) { const nx = ls.i + 1; if (ended && nx < LESSONS.length) { ls = null; lsPlayer = null; lsPick = nx; lsAuto = true; render(); toast("Next video playing."); } else toast("Less than 1 minute done. Not saved."); return; }
   S.lessons = S.lessons || []; S.lessons.push({ d: today(), v: L[0], sec, acc, m: match ? 1 : 0, map: lsMapArr(ls.seg, L[2]) }); save();
   const nx = ls.i + 1; ls = null; lsPlayer = null; lsPick = null;
   /* video ended by itself: go straight on to the next video and play it */
   if (ended && nx < LESSONS.length) { lsPick = nx; lsAuto = true; render(); toast("Video " + nx + " done" + (acc === null ? "" : ": " + acc + "%") + ". Next video playing."); return; }
-  showScore("Lesson: " + L[1], acc, acc === null ? "Time is saved. No score: microphone did not hear enough singing." : (match ? "Checked against video notes. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") : "Video notes not learned yet, so this is only how steady your notes were. ") + (acc >= 70 ? "Goal reached in this lesson." : "Sing softer and listen to piano note first."), coTop(coRunIds), rv ? coScaleLine(rv.auto) : ""); coRunIds = [];
+  showScore("Lesson: " + L[1], acc, acc === null ? "Time is saved. I heard you for " + fmt(heardS) + ". " + (rf ? "Too little for a fair score, so no score. This is not a bad result. Earphones help me hear soft humming." : "No score, because tool does not know the notes of this video yet. This is not a bad result.") : ("Checked against video notes. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "")) + (acc >= 70 ? "Goal reached in this lesson." : "Sing softer and listen to piano note first."), coTop(coRunIds), rv ? coScaleLine(rv.auto) : ""); coRunIds = [];
   if (rv && rv.auto && resCard) { resCard.note = coScaleLine(rv.auto) + resCard.note; render(); }
 };
 const learnTodo = () => LESSONS.map((_, k) => k).filter(k => refKnown(LESSONS[k][0]) < 80);
@@ -1728,14 +1761,14 @@ function mapHTML(arr, jump, fn = "lsSeek") {
 window.lsSeek = t => { if (lsPlayer && lsPlayer.seekTo) { lsPlayer.seekTo(t, true); toast("Jumped to " + fmt(t)); } };
 function lsMapPaint() { const e = el("lsMap"); if (e && ls) e.innerHTML = mapHTML(lsMapArr(ls.seg, LESSONS[ls.i][2]), true); }
 listeners.add(m => {
-  if (!ls || !ls.t0) return; ls.frames.push(m); { const vt = lsTime(), rf = refOf(LESSONS[ls.i][0]); if (vt !== null) { ls.tr.push([vt, m]); if (rf && ls.tr.length % 75 === 0) coRe(ls, rf.n, 0); } } const h = el("lsHear"), e = el("lsAcc"); let txt = m === null ? "I cannot hear you. Sing along with the video." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
-  if (m !== null) { const vt = lsTime(), tt = vt === null ? ls.sec + (Date.now() - ls.t0) / 1000 : vt, q = ls.seg[Math.floor(tt / SEG)] = ls.seg[Math.floor(tt / SEG)] || [0, 0], c = refAt(vt).map(x => x + ls.auto); let good = Math.abs(m - Math.round(m)) <= 0.15;
+  if (!ls || !ls.t0) return; ls.frames.push(m); { const vt = lsTime(), rf = refOf(LESSONS[ls.i][0]); if (vt !== null) { ls.tr.push([vt, m]); if (rf && ls.tr.length % 75 === 0) coRe(ls, rf.n, 0); } } const h = el("lsHear"), e = el("lsAcc"); let txt = m === null ? micNote() || "I cannot hear you. Sing along with the video." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
+  if (m !== null) { const vt = lsTime(), tt = vt === null ? ls.sec + (Date.now() - ls.t0) / 1000 : vt, q = ls.seg[Math.floor(tt / SEG)] = ls.seg[Math.floor(tt / SEG)] || [0, 0], c = refAt(vt).map(x => x + ls.auto); let good = null;
     if (c.length) { const d = c.map(r => pcDiff(m, r)).sort((x, y) => Math.abs(x) - Math.abs(y))[0], r = c.slice().sort((x, y) => Math.abs(pcDiff(m, x)) - Math.abs(pcDiff(m, y)))[0]; ls.tot++; good = Math.abs(d) <= 0.35;
       if (good) { ls.ok++; txt = "✓ Right. " + (ls.auto ? "In your scale: " : "Video note ") + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "good font-semibold"; }
       else { if (d > 0) ls.hi++; else ls.lo++; txt = (d > 0 ? "✗ Too high. " : "✗ Too low. ") + (ls.auto ? "In your scale: " : "Video note ") + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "bad font-semibold"; } }
-    q[1]++; if (good) q[0]++; }
+    if (good !== null) { q[1]++; if (good) q[0]++; } }
   if (h) { h.textContent = txt; h.className = "text-lg " + cls; }
-  if (++ls.n % 25 === 0) { lsMapPaint(); if (e) { const a = ls.tot >= 25 ? Math.round(ls.ok / ls.tot * 100) : ls.n % 125 === 0 ? (analyse(ls.frames) || {}).inTune : undefined; if (a !== undefined && a !== null) { e.textContent = a + "%"; e.className = "text-2xl font-bold " + accCls(a); } } }
+  if (++ls.n % 25 === 0) { lsMapPaint(); if (e) { const a = ls.tot >= 25 ? Math.round(ls.ok / ls.tot * 100) : undefined; if (a !== undefined && a !== null) { e.textContent = a + "%"; e.className = "text-2xl font-bold " + accCls(a); } } }
 });
 function vLesson() {
   LESSONS = LSETS[lsSetKey()].list; if (lsPick !== null && lsPick >= LESSONS.length) lsPick = null; const i = lsIdx(), L = LESSONS[i], tot = LESSONS.reduce((a, x) => a + x[2], 0);
@@ -1754,7 +1787,7 @@ function vLesson() {
       <div id="capState" class="text-[13px] mt-1"></div>
       <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
     <div class="dim text-xs mt-2">Stop if throat hurts or voice strains on high notes. Skip notes above your comfortable range.</div></div>
-  <div class="card"><h2>Today's ${LESSONS.length} videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (dn.acc === null ? "done, no score" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
+  <div class="card"><h2>Today's ${LESSONS.length} videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (lesA(dn) === null ? "done" : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && dn.m && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
     <div class="dim text-xs mt-2">${lsSetKey() === "mix" ? 'Unique mix: no exercise twice. Quiet warm up, belly breathing, exercises 1 to 14 from your Hum and AH playlists (odd numbers hummed, even on AH), then quiet singing. All Jacobs Vocal Academy. Notes come from titles only.' : lsSetKey() !== "daily" ? 'Videos: Jacobs Vocal Academy on YouTube, your playlist "' + LSETS[lsSetKey()].name + '", in playlist order. Notes under each video come from its title only.' : 'Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps.'} Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
 }
 function improveList(d) {

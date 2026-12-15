@@ -240,10 +240,13 @@ async function coGo(st, intro) {
   else coWait(lead + T + (bd ? 0.5 : 1.3), coMark);
 }
 async function coMark() {
-  const me = co, P = coCur(), n = coNotes(), r = coJudge(n, co.fr, P.bd ? 0.5 : 1.2), heard = co.fr.filter(f => f[1] !== null).length; co.last = r; co.tries++; co.best = Math.max(co.best, r.score); co.st = "say"; { const z = r.per.filter(x => x.heard).map(x => x.d); if (z.length) coMiss(z.flatMap(d => Array(25).fill(d))); }
+  const me = co, P = coCur(), n = coNotes(), r = coJudge(n, co.fr, P.bd ? 0.5 : 1.2), heard = co.fr.filter(f => f[1] !== null).length;
+  /* not heard is a microphone matter, never a wrong try */
+  if (heard < 6) { co.quiet = (co.quiet || 0) + 1; co.last = null; co.pass = false; co.st = "say"; const stop = co.quiet >= 3; co.msg = stop ? "I cannot hear you today. This does not count against you. Plug in earphones or move closer, then start again." : "I did not hear you. It does not count. Come a little closer, once more."; coPaint(); await coSay(co.msg); if (co !== me || co.st !== "say") return; if (stop) coEnd(); else coGo("listen"); return; }
+  co.quiet = 0; co.last = r; co.tries++; co.best = Math.max(co.best, r.score); co.st = "say"; { const z = r.per.filter(x => x.heard).map(x => x.d); if (z.length) coMiss(z.flatMap(d => Array(25).fill(d))); }
   const bad = r.per.filter(x => x.ok < 0.5).sort((a, b) => a.ok - b.ok)[0], lab = m => coLab(P, m), who = co.src === "voice" ? "Jacobs sings " : co.cls || coIsSw(P) ? "Right note is " : "Singer is on ";
   let msg; const pass = r.score >= 70, out = !pass && co.tries >= 5;
-  if (heard < 6) msg = "I did not hear you. Sing a little louder."; else if (pass) msg = `Right. ${r.score} percent.`; else msg = `${r.score} percent. ` + (bad ? (!bad.heard ? `${who}${lab(bad.m)}. You did not sing it.` : Math.abs(bad.d) >= 0.6 ? `${who}${lab(bad.m)}. You sang ${lab(bad.m + bad.d)}, too ${bad.d > 0 ? "high" : "low"}.` : `Your ${lab(bad.m)} is a little too ${bad.d > 0 ? "high" : "low"}.`) : "Hold each note steady.") + (P.bd && r.lag >= 0.3 ? " You came late. Start on the first beat." : "");
+  if (pass) msg = `Right. ${r.score} percent.`; else msg = `${r.score} percent. ` + (bad ? (!bad.heard ? `${who}${lab(bad.m)}. You did not sing it.` : Math.abs(bad.d) >= 0.6 ? `${who}${lab(bad.m)}. You sang ${lab(bad.m + bad.d)}, too ${bad.d > 0 ? "high" : "low"}.` : `Your ${lab(bad.m)} is a little too ${bad.d > 0 ? "high" : "low"}.`) : "Hold each note steady.") + (P.bd && r.lag >= 0.3 ? " You came late. Start on the first beat." : "");
   if (!pass && !out) { if (co.tries === 2 || co.tries === 4) { co.slow = Math.min(1.8, co.slow * 1.3); msg += " Slower now."; } else msg += " Once more."; }
   if (out) msg = `Best was ${co.best} percent. Leave it now. We do it again tomorrow.`; co.msg = msg; co.pass = pass;
   if (pass || out) {
@@ -317,7 +320,7 @@ function coNextHTML() { const n = resCard && resCard.next; return n ? `<div clas
 const coAvg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
 /* earlier scores of the same thing, oldest first */
 function coPast() {
-  if (view === "lesson") { const id = LESSONS[lsIdx()][0]; return (S.lessons || []).filter(x => x.v === id && x.acc !== null).map(x => x.acc); }
+  if (view === "lesson") { const id = LESSONS[lsIdx()][0]; return (S.lessons || []).filter(x => x.v === id && x.m && x.acc !== null).map(x => x.acc); }
   if (view === "reel") { const r = reel(); return ((r && r.plays) || []).map(p => p.acc).filter(x => x !== null && x !== undefined); }
   if (view === "riyaz") return S.drills.filter(x => x.kind === "riyaz").map(x => x.score);
   if (view === "song") { const g = cur(); return ((g && g.plays) || []).map(p => p.key).filter(x => x !== null && x !== undefined); }
@@ -359,7 +362,7 @@ setInterval(() => { if (typeof S !== "undefined" && S && (rz || pa || (ls && ls.
 /* ---- progress page: is my singing getting better ---- */
 function coProgress() {
   const days = f => { const m = {}; f.forEach(([d, v]) => { if (v !== null && v !== undefined) (m[d] = m[d] || []).push(v); }); return Object.keys(m).sort().slice(-10).map(d => coAvg(m[d])); };
-  const rows = [["Voice lesson", days((S.lessons || []).map(x => [x.d, x.acc]))], ["Sa Re Ga and Ustad class", days(S.drills.filter(x => x.kind === "riyaz").map(x => [x.d, x.score]))], ["Songs with guitar, right notes", days(S.songs.flatMap(s => (s.plays || []).map(p => [p.d, p.key])))], ["Reels practice", days((S.reels || []).flatMap(r => (r.plays || []).map(p => [p.d, p.acc])))]];
+  const rows = [["Voice lesson", days((S.lessons || []).map(x => [x.d, lesA(x)]))], ["Sa Re Ga and Ustad class", days(S.drills.filter(x => x.kind === "riyaz").map(x => [x.d, x.score]))], ["Songs with guitar, right notes", days(S.songs.flatMap(s => (s.plays || []).map(p => [p.d, p.key])))], ["Reels practice", days((S.reels || []).flatMap(r => (r.plays || []).map(p => [p.d, p.acc])))]];
   const wk = (S.fix || []).filter(f => f.d >= addDays(today(), -6)), fx = wk.filter(f => f.fixed).length;
   return `<div class="card !border-accent"><h2>Is my singing getting better?</h2>${rows.map(([n, a]) => { const l = a[a.length - 1], c = a.length > 1 ? l - a[0] : null; return `<div class="row py-2 border-t border-line"><b class="flex-1 min-w-[150px]">${n}</b>${coSpark(a)}<b class="w-[52px] text-right ${accCls(l === undefined ? null : l)}">${l === undefined ? "–" : l + "%"}</b><span class="w-[120px] text-right text-[13px] ${c === null || c === 0 ? "dim" : c > 0 ? "good" : "bad"}">${c === null ? "needs 2 days" : c === 0 ? "no change" : (c > 0 ? "▲ " : "▼ ") + Math.abs(c) + " in " + a.length + " days"}</span></div>`; }).join("")}
     <div class="mt-2 text-[13px]">${wk.length ? `Mistakes this week: <b>${fx} of ${wk.length} fixed</b>.` : "No mistakes saved this week."} <span class="dim">Dashed line = goal 70%. Last 10 practice days.</span></div></div>`;
