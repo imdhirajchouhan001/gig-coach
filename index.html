@@ -1882,7 +1882,7 @@ function vReport() {
 }
 function vProgress() {
   const n = readyCount(), v = verdict(n), counts = [0, 1, 2, 3].map(i => S.songs.filter(s => status(s) === i).length);
-  const wk = addDays(today(), -6), mins = S.sessions.filter(x => x.d >= wk).reduce((a, x) => a + x.minutes, 0);
+  const wkD = [...Array(7)].map((_, i) => dayMin(addDays(today(), -i))), mins = wkD.reduce((a, m) => a + m, 0), wkN = wkD.filter(m => m > 0).length;
   const dr = S.drills.slice(-14), takes = S.songs.flatMap(s => s.takes.map(t => ({ ...t, title: s.title }))).filter(t => t.inTune !== null).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 8);
   const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
   const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d), p: dayPts(d), vc: (lastCheck(d) || {}).inTune ?? null }; });
@@ -1895,8 +1895,8 @@ function vProgress() {
     <div class="bar my-2.5"><i style="width:${Math.min(100, n / GOAL * 100)}%"></i></div><div class="${v[0]}">${v[1]}</div>
     <div class="row mt-2.5">${STATUS.map((s, i) => `<span class="pill s${i}">${s}: ${counts[i]}</span>`).join("")}</div></div>
   <div class="card"><h2>This week</h2><table>
-    <tr><td>Practice minutes (last 7 days)</td><td><b class="${mins >= 300 ? "good" : mins >= 150 ? "warn" : "bad"}">${mins}</b> / 420 target</td></tr>
-    <tr><td>Sessions logged, all time</td><td>${S.sessions.length}</td></tr>
+    <tr><td>All practice time (last 7 days)</td><td><b class="${mins >= DAYMIN * 7 ? "good" : mins >= DAYMIN * 3.5 ? "warn" : "bad"}">${fmtH(mins)}</b> of ${fmtH(DAYMIN * 7)}</td></tr>
+    <tr><td>Days practised (last 7 days)</td><td><b>${wkN}</b> of 7</td></tr>
     <tr><td>Song tuning, last ${takes.length} takes</td><td>${avgT === null ? "–" : `<b class="${avgT >= 70 ? "good" : avgT >= 55 ? "warn" : "bad"}">${avgT}%</b> / 70% target`}</td></tr></table></div>
   <div class="card"><h2>Drone drill trend</h2>${dr.length ? `<div class="row items-end h-[120px] gap-1.5">${dr.map(d => `<div title="${d.d}" class="dim flex-1 max-w-[36px] text-center text-[11px]">${d.score}<div style="height:${Math.max(4, d.score)}px;background:${d.score >= 70 ? "var(--good)" : d.score >= 50 ? "var(--warn)" : "var(--bad)"};border-radius:4px"></div></div>`).join("")}</div>` : '<div class="dim">No drills yet.</div>'}</div>
   <div class="card"><h2>Recent takes</h2>${takes.length ? `<table><tr><th>Date</th><th>Song</th><th>Tuning</th><th>Break zone</th></tr>${takes.map(t => `<tr><td>${t.d}</td><td>${esc(t.title)}</td><td>${t.inTune}%</td><td>${t.breakPct}%</td></tr>`).join("")}</table>` : '<div class="dim">No takes yet.</div>'}</div>`;
