@@ -279,14 +279,14 @@ function fbStart() {
   FB.auth.getRedirectResult().catch(() => {});
   FB.auth.onAuthStateChanged(async u => {
     ME = u; authPaint(); if (syUnsub) { syUnsub(); syUnsub = null; }
-    if (!u) return; await syncNow(); if (view === "more") render();
+    if (!u) return; await syncNow(); phSyncSoon(); if (view === "more") render();
     syUnsub = myDoc().onSnapshot(sn => { if (!sn.exists || sn.metadata.hasPendingWrites) return; try { takeRemote(JSON.parse(sn.data().data)); } catch (e) {} }, () => {});
     if (!S.name && u.displayName) { S.name = u.displayName.split(" ")[0]; save(); }
   });
   authPaint();
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
-setInterval(() => syncNow(), 120000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { syncNow(); phSync(); } });
+setInterval(() => { syncNow(); phSync(); }, 120000);
 if ("serviceWorker" in navigator && location.protocol !== "file:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 function save() {
   S.mod = Date.now(); localStorage.setItem("gigcoach", JSON.stringify(S)); syncSoon();
@@ -1387,10 +1387,10 @@ function vSetlist() {
   return reelsCard() + `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[130px]" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
   <div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button><span class="dim text-[13px]">Requests set = hook and first verse only.</span><a class="btn" href="https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg" target="_blank">Spotify Top 50 India</a><span class="dim text-[13px]">Check monthly; add 2 new hits to Trending.</span></div>` + sets.map(set => `<div class="card"><h2>${set === "Requests" ? "Request bank (hook only)" : set + " set"} <span class="dim font-normal text-[13px]">${S.songs.filter(s => s.set === set && status(s) >= (set === "Requests" ? 2 : 3)).length} of ${S.songs.filter(s => s.set === set).length} ready${S.songs.filter(s => s.set === set && status(s) === 1).length ? " · " + S.songs.filter(s => s.set === set && status(s) === 1).length + " learning (shown first)" : ""}</span></h2><table><tr><th>Song</th><th>Key</th><th>Clean runs</th><th>Last tuning</th><th>Status</th></tr>${S.songs.filter(s => s.set === set && setMatch(s)).map((s, i) => [s, i]).sort((a, b) => (status(b[0]) > 0) - (status(a[0]) > 0) || hasWords(b[0]) - hasWords(a[0]) || a[1] - b[1]).map(([s]) => {
     const t = s.takes[s.takes.length - 1];
-    return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b>${hasWords(s) ? ' <span class="pill s2">chords + lyrics</span>' : (s.sheet || "").trim() ? ' <span class="pill s1">lyrics not on this device</span>' : ""}<br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
+    return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b>${hasWords(s) ? ' <span class="pill s2">chords + lyrics</span>' : (s.sheet || "").trim() ? ' <span class="pill s1">no lyrics yet</span>' : ""}<br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
   }).join("")}</table></div>`).join("") +
   `<div class="card"><h2>Add a song</h2><div class="row"><input id="nTitle" placeholder="Song title" class="flex-[2]"><input id="nFrom" placeholder="Film or artist" class="flex-[2]"><select id="nSet" class="flex-1">${sets.map(s => `<option>${s}</option>`).join("")}</select><button class="btn" onclick="addSong()">Add</button></div></div>
-  <div class="card"><h2>Lyrics photos for many songs</h2><div class="dim text-[13px] mb-2">To see your photos on phone too: send photo files to phone, open this page there, load them. Photos stay on this device only.</div><label class="btn cursor-pointer">Load photo files<input id="phPackIn" type="file" accept=".json,application/json" multiple class="hidden" onchange="phPack(this)"></label></div>`;
+  <div class="card"><h2>Lyrics photos for many songs</h2><div class="dim text-[13px] mb-2">${ME ? "Sign in with the same Google account on phone or laptop: pages come by themselves." : "Sign in with Google to see your lyrics pages on every device. Without sign-in they stay on this device only."}<br><span id="phState">${ME ? esc(phMsg) : ""}</span></div><label class="btn cursor-pointer">Load photo files<input id="phPackIn" type="file" accept=".json,application/json" multiple class="hidden" onchange="phPack(this)"></label></div>`;
 }
 window.addSong = () => {
   const t = el("nTitle").value.trim(); if (!t) return;
@@ -1398,10 +1398,49 @@ window.addSong = () => {
   save(); render(); toast("Added: " + t);
 };
 let moreOpen = false;
-/* ---------- user's own lyrics photos: kept only on this device (IndexedDB "rec", key "ph:" + song id), never synced or uploaded ---------- */
+/* ---------- user's own lyrics photos: kept in IndexedDB "rec", key "ph:" + song id; when signed in, also in the user's own private account (users/<uid>/photos) ---------- */
 let PH = { id: null, p: [], u: [] }, phTab = "photo", PHK = new Set();
 const phKeys = async () => { try { const db = await idb(); PHK = new Set(await new Promise((res, rej) => { const q = db.transaction("rec").objectStore("rec").getAllKeys(); q.onsuccess = () => res(q.result.filter(k => String(k).startsWith("ph:")).map(k => k.slice(3))); q.onerror = rej; })); } catch (e) {} };
-const phPut = async (id, arr) => { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction("rec", "readwrite"), o = t.objectStore("rec"); if (arr.length) o.put(arr, "ph:" + id); else o.delete("ph:" + id); t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error); }); if (arr.length) PHK.add(id); else PHK.delete(id); };
+const phPut = async (id, arr, at) => { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction("rec", "readwrite"), o = t.objectStore("rec"); if (arr.length) o.put(arr, "ph:" + id); else o.delete("ph:" + id); t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error); }); if (arr.length) PHK.add(id); else PHK.delete(id); phStamp(id, at || Date.now()); if (!at) phSyncSoon(); };
+/* online copy. One "index" record holds, for each song, the time of the last photo change and the number of photos; the newest change wins on every device. */
+const phAt = () => { try { return JSON.parse(localStorage.getItem("gigphotos") || "{}"); } catch (e) { return {}; } };
+const phStamp = (id, at) => { const a = phAt(); a[id] = at; try { localStorage.setItem("gigphotos", JSON.stringify(a)); } catch (e) {} };
+let phBusy = false, phT = null, phMsg = "";
+const phSay = t => { phMsg = t; const e = el("phState"); if (e) e.textContent = t; };
+const phSyncSoon = () => { clearTimeout(phT); phT = setTimeout(phSync, 1500); };
+async function phSync() {
+  if (!FB || !ME || phBusy) return; phBusy = true; let got = 0, put = 0, bad = 0;
+  try {
+    const uid = ME.uid, col = myDoc().collection("photos"), snap = await col.doc("index").get(), R = (snap.exists && snap.data().songs) || {}, L = phAt();
+    /* photos saved before online copy existed have no time: cleaned long pages win over plain photos, and any later change wins over both */
+    const old = {}; for (const id of PHK) if (!L[id]) old[id] = ((await recGet("ph:" + id)) || []).some(x => String(x.n).startsWith("long-")) ? 17e11 : 1;
+    const ids = [...new Set([...PHK, ...Object.keys(L), ...Object.keys(R)])], lt = id => L[id] || old[id] || 0;
+    const down = ids.filter(id => R[id] && (R[id].at > lt(id) || (R[id].at === lt(id) && R[id].c && !PHK.has(id)))), up = ids.filter(id => lt(id) > (R[id] ? R[id].at : 0));
+    for (const id of down) {
+      if (!ME || ME.uid !== uid) break; phSay("Getting lyrics pages: " + (got + 1) + " of " + down.length);
+      try {
+        const ds = await Promise.all(Array.from({ length: R[id].c }, (_, i) => col.doc(id + "_" + i).get()));
+        if (ds.some(d => !d.exists || d.data().at !== R[id].at)) { bad++; continue; }
+        const arr = ds.map(d => { const x = d.data(); return { b: new Blob([x.img.toUint8Array()], { type: x.type }), n: x.n }; });
+        if ((phAt()[id] || 0) !== (L[id] || 0)) continue;
+        await phPut(id, arr, R[id].at); got++; if (PH.id === id) { PH.id = null; phShow(); }
+      } catch (e) { bad++; }
+    }
+    for (const id of up) {
+      if (!ME || ME.uid !== uid) break; phSay("Saving lyrics pages online: " + (put + 1) + " of " + up.length);
+      try {
+        const arr = (PHK.has(id) && await recGet("ph:" + id)) || [], at = lt(id), w = FB.db.batch();
+        for (let i = 0; i < arr.length; i++) w.set(col.doc(id + "_" + i), { at, n: arr[i].n || "", type: arr[i].b.type, img: firebase.firestore.Blob.fromUint8Array(new Uint8Array(await arr[i].b.arrayBuffer())) });
+        for (let i = arr.length; i < (R[id] ? R[id].c : 0); i++) w.delete(col.doc(id + "_" + i));
+        w.set(col.doc("index"), { songs: { [id]: { at, c: arr.length } } }, { merge: true });
+        await w.commit(); if (!L[id]) phStamp(id, at); put++;
+      } catch (e) { if (e.code === "permission-denied") throw e; bad++; }
+    }
+    phSay(bad ? bad + " songs could not be saved or loaded yet. Will try again." : "Lyrics pages of " + PHK.size + " songs are saved in your account.");
+    if (got) { toast("Lyrics pages of " + got + " songs loaded"); if (!busyNow()) render(); else needRender = true; }
+  } catch (e) { phSay(e.code === "permission-denied" ? "Online saving of lyrics pages is not switched on yet." : "Offline. Lyrics pages will be saved online later."); }
+  phBusy = false;
+}
 const phShow = () => { if (view === "song") render(); };
 async function phLoad(id) { PH.u.forEach(u => URL.revokeObjectURL(u)); PH = { id, p: [], u: [] }; const p = await recGet("ph:" + id); if (PH.id !== id || !p) return; PH.p = p; PH.u = p.map(x => URL.createObjectURL(x.b)); if (openSong === id) phShow(); }
 /* shrink, and turn by 90 degrees if asked */
@@ -1410,7 +1449,7 @@ window.phAdd = async inp => {
   const id = openSong, files = [...inp.files], arr = (await recGet("ph:" + id)) || []; inp.value = ""; let bad = 0;
   for (const f of files) { try { arr.push({ b: await phMake(f), n: f.name }); } catch (e) { bad++; } }
   try { if (files.length > bad) await phPut(id, arr); } catch (e) { toast("Photo not saved. Device storage may be full."); return; }
-  phTab = "photo"; await phLoad(id); toast(bad ? bad + " photo could not be opened. Use JPG or PNG." : "Photo saved on this device");
+  phTab = "photo"; await phLoad(id); toast(bad ? bad + " photo could not be opened. Use JPG or PNG." : ME ? "Photo saved" : "Photo saved on this device");
 };
 window.phTurn = async i => { const id = PH.id, p = PH.p.slice(); try { p[i] = { ...p[i], b: await phMake(p[i].b, true) }; await phPut(id, p); await phLoad(id); } catch (e) { toast("Could not turn photo"); } };
 window.phDel = async i => { if (!confirm("Remove this photo from this song?")) return; const id = PH.id, p = PH.p.filter((_, k) => k !== i); await phPut(id, p); await phLoad(id); phShow(); };
@@ -1447,7 +1486,7 @@ function vSong() {
   return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${showPh || only ? "Play chords as on your page" : c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${!showPh && c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
       <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${showPh ? paSpd(s) : pa_speed}" class="w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div>` : ""}
-    ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="row mt-3">${only ? "" : hasPh ? `<button class="btn sm ${showPh ? "primary" : ""}" onclick="phTab='photo';render()">My lyrics photo</button><button class="btn sm ${showPh ? "" : "primary"}" onclick="phTab='sheet';render()">My typed lyrics</button>` : L.trim() ? phAddBtn("Add lyrics photo") : `<span class="warn">Lyrics are not on this device.</span>${phAddBtn("Add lyrics photo")}${phLoadBtn()}`}</div>
+    ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="row mt-3">${only ? "" : hasPh ? `<button class="btn sm ${showPh ? "primary" : ""}" onclick="phTab='photo';render()">My lyrics photo</button><button class="btn sm ${showPh ? "" : "primary"}" onclick="phTab='sheet';render()">My typed lyrics</button>` : L.trim() ? phAddBtn("Add lyrics photo") : `<span class="warn">${ME ? "No lyrics page for this song yet." : "Sign in with Google to get your lyrics pages here."}</span>${phAddBtn("Add lyrics photo")}${phLoadBtn()}`}</div>
     ${showPh ? phView() : only ? '<div class="dim mt-3">Opening your photo…</div>' : `<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div>`}</div>
   ${lp ? `<div class="card"><h2>Your recording · ${fmt(lp.res.sec)}</h2>
     <div class="row"><div><div class="dim text-xs">GUITAR: RIGHT CHORDS</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
