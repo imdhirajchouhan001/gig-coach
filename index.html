@@ -118,9 +118,9 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
         <div><div id="swar" class="dim">Sing or hum</div><div id="zone" class="dim"></div></div>
       </div>
       <div class="flex items-center gap-2 text-xs dim mt-1"><span class="w-[62px]">Mic level</span><div class="flex-1 h-2 rounded-full bg-panel2 overflow-hidden"><i id="micLvl" class="block h-full rounded-full bg-bad" style="width:0%"></i></div></div>
-      <div class="dim text-xs">Red = too quiet, tool cannot hear you. Green = good.</div>
-      <label class="flex items-center gap-2 text-[13px] mt-1"><span class="w-[62px]">Mic boost</span><input id="boostIn" type="range" min="1" max="12" step="1" value="4" class="flex-1 !p-0" oninput="boost_(this.value)"><span id="boostTxt" class="dim w-8 text-right">4×</span></label>
-      <div class="dim text-xs">Hum at your normal distance. Drag right until bar turns green.</div>
+      <div class="dim text-xs">Green = tool hears your voice. Sit at your normal distance.</div>
+      <label class="flex items-center gap-2 text-[13px] mt-1"><span class="w-[62px]">Guitar</span><input id="boostIn" type="range" min="1" max="12" step="1" value="4" class="flex-1 !p-0" oninput="boost_(this.value)"><span id="boostTxt" class="dim w-8 text-right">4×</span></label>
+      <div class="dim text-xs">Guitar boost: helps tool hear chords. Voice needs no boost.</div>
       <div class="cents"><i id="needle"></i></div>
       <div class="row dim justify-between text-xs"><span>flat</span><span id="centsTxt">0 cents</span><span>sharp</span></div>
       <canvas id="trace" width="660" height="360" class="mt-2.5 h-[180px]"></canvas>
@@ -128,7 +128,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
     </div>
     <div class="card"><label class="flex items-start gap-2 cursor-pointer"><input id="echoIn" type="checkbox" class="!w-auto mt-1" checked onchange="echo_(this.checked)"><span><b>Remove speaker sound from microphone</b><span class="dim text-xs block">Keep on when sound plays from speaker. Tool then scores your voice, not tanpura, tabla or video. Headphones still give cleanest score.</span></span></label></div>
     <div class="card"><b>Volume</b><div class="dim text-xs mb-2">Drag right = louder. 0 = silent.</div><div class="grid gap-2"><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tanpura</span><input id="volIn_tan" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tan',this.value)"><span id="vol_tan" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Harmonium</span><input id="volIn_harm" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('harm',this.value)"><span id="vol_harm" class="dim w-8 text-right">80</span></label><label class="flex items-center gap-2 text-[13px]"><span class="w-[78px]">Tabla</span><input id="volIn_tabla" type="range" min="0" max="160" step="5" value="80" class="flex-1 !p-0" oninput="vol_('tabla',this.value)"><span id="vol_tabla" class="dim w-8 text-right">80</span></label></div></div>
-    <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples.</div>
+    <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples. Voice pitch: SwiftF0 by Lars Nieradzik (MIT).</div>
   </aside>
 </div>
 <script>
@@ -342,6 +342,33 @@ function detectPitch(buf, sr) {
   return sr / (best + shift);
 }
 window.__detect = detectPitch;
+/* ---------- far-microphone voice pitch: SwiftF0 neural model (MIT, github.com/lars76/swift-f0), run by onnxruntime-web ----------
+   Takes the last half second, evens out its loudness, and finds the voice in room noise. detectPitch above stays as fallback and for the tuner. */
+const ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
+const NP = { sess: null, p: null, busy: false, last: null, peak: 0, an: null, raw: null, ms: 0, WIN: 8000, AHEAD: 2 };
+function npLoad() {
+  return NP.p || (NP.p = (async () => {
+    if (!window.ort) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = ORT + "ort.wasm.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("no library")); document.head.appendChild(sc); });
+    ort.env.wasm.wasmPaths = ORT; ort.env.wasm.numThreads = 1;
+    NP.sess = await ort.InferenceSession.create("pitch/swiftf0.onnx", { executionProviders: ["wasm"] });
+  })().catch(e => { NP.p = null; NP.err = String(e); }));
+}
+/* raw = microphone sound at rate sr, already low-passed. Gives Hz, or null when there is no voice. */
+async function npDetect(raw, sr) {
+  const n = NP.WIN, step = sr / 16000, off = raw.length - 1 - (n - 1) * step, x = new Float32Array(n); let e = 0;
+  for (let i = 0; i < n; i++) { const q = off + i * step, k = Math.floor(q), f = q - k; x[i] = raw[k] * (1 - f) + (k + 1 < raw.length ? raw[k + 1] : raw[k]) * f; e += x[i] * x[i]; }
+  const rms = Math.sqrt(e / n); if (rms < 1e-5) return null;
+  let now = 0; for (let i = n - 1280; i < n; i++) now += x[i] * x[i]; now = Math.sqrt(now / 1280);
+  const g = Math.min(2000, 0.1 / rms); for (let i = 0; i < n; i++) x[i] *= g;
+  const f32 = v => new ort.Tensor("float32", Float32Array.of(v), []);
+  const o = await NP.sess.run({ audio: new ort.Tensor("float32", x, [1, n]), fmin: f32(70), fmax: f32(700) });
+  const c = o.confidence.data, j = c.length - 1 - NP.AHEAD;
+  NP.peak *= 0.998; if (c[j] < 0.5) return null;
+  /* 30 dB below your own recent singing = left-over speaker sound or echo, not you */
+  if (now < NP.peak * 0.03) return null; NP.peak = Math.max(NP.peak, now);
+  return o.pitch.data[j];
+}
+window.__np = { NP, npLoad, npDetect };
 const hzToMidi = hz => 69 + 12 * Math.log2(hz / 440);
 const midiName = m => NOTE[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 const sa = () => (S && S.rz && S.rz.sa) || 47;
@@ -362,7 +389,8 @@ async function micToggle() {
     await ac.resume();
     const stream = micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: S.echo !== false, noiseSuppression: false, autoGainControl: S.echo !== false } });
     analyser = ac.createAnalyser(); analyser.fftSize = 2048;
-    const src0 = ac.createMediaStreamSource(stream), src = micGain = ac.createGain(); micGain.gain.value = S.mboost || 4; src0.connect(micGain); src.connect(analyser); analyser2 = ac.createAnalyser(); analyser2.fftSize = 16384; src.connect(analyser2); buf2 = new Float32Array(16384);
+    const src0 = ac.createMediaStreamSource(stream), src = micGain = ac.createGain(); micGain.gain.value = S.mboost || 4; src0.connect(micGain); src.connect(analyser);
+    const lp1 = ac.createBiquadFilter(), lp2 = ac.createBiquadFilter(); [lp1, lp2].forEach(f => { f.type = "lowpass"; f.frequency.value = 6500; }); NP.an = ac.createAnalyser(); NP.an.fftSize = 32768; NP.raw = new Float32Array(32768); NP.peak = 0; NP.last = null; src0.connect(lp1); lp1.connect(lp2); lp2.connect(NP.an); npLoad(); analyser2 = ac.createAnalyser(); analyser2.fftSize = 16384; src.connect(analyser2); buf2 = new Float32Array(16384);
     buf = new Float32Array(analyser.fftSize);
     micOn = true; el("micBtn").textContent = "Mic off";
     timer = setInterval(tick, 40);
@@ -371,9 +399,11 @@ async function micToggle() {
 function tick() {
   analyser.getFloatTimeDomainData(buf);
   let lv = 0; for (let i = 0; i < buf.length; i += 4) lv += buf[i] * buf[i]; lv = Math.sqrt(lv / (buf.length / 4));
-  const ml = el("micLvl"); if (ml) { ml.style.width = Math.min(100, Math.sqrt(lv) * 220) + "%"; ml.className = "block h-full rounded-full " + (lv < 0.003 ? "bg-bad" : lv < 0.008 ? "bg-warn" : "bg-good"); }
-  const hz = detectPitch(buf, ac.sampleRate);
-  onPitch(hz ? hzToMidi(hz) : null);
+  const show = m => { const ml = el("micLvl"); if (ml) { ml.style.width = Math.min(100, Math.sqrt(lv) * 220) + "%"; ml.className = "block h-full rounded-full " + (m === null ? "bg-warn" : "bg-good"); } onPitch(m); };
+  if (!NP.sess || el("tuNote")) { const hz = detectPitch(buf, ac.sampleRate); show(hz ? hzToMidi(hz) : null); return; }
+  if (NP.busy) { show(NP.last); return; }
+  NP.busy = true; NP.an.getFloatTimeDomainData(NP.raw); const t0 = performance.now();
+  npDetect(NP.raw, ac.sampleRate).then(hz => { NP.last = hz ? hzToMidi(hz) : null; }, () => { NP.last = null; NP.sess = null; }).then(() => { NP.busy = false; NP.ms = NP.ms * 0.9 + (performance.now() - t0) * 0.1; if (micOn) show(NP.last); });
 }
 function onPitch(m) {
   hist.push(m); if (hist.length > 250) hist.shift();
@@ -1158,7 +1188,7 @@ listeners.add(m => {
   if (!rz) return; const h = el("rzHear"), say = (t, c) => { if (h) { h.innerHTML = t; h.className = "text-lg " + c; } };
   if (!rz.cur || !rz.cur.sing || rz.cur.midi === null) { say("Listen", "dim"); return; }
   if (m === null) { say("I cannot hear you. Sing louder.", "warn"); return; }
-  if (ac.currentTime - rz.cur.t < 0.08) return;
+  if (ac.currentTime - rz.cur.t < 0.12) return;
   const d = m - rz.cur.midi, want = swarHi(rz.cur.midi) + " (" + midiName(rz.cur.midi) + ")", you = swarHi(Math.round(m)) + " (" + midiName(Math.round(m)) + ")"; rz.tot++;
   if (Math.abs(d) <= 0.25) { rz.ok++; say("✓ Right. Note " + want, "good font-semibold"); }
   else { if (d > 0) rz.hi = (rz.hi || 0) + 1; else rz.lo = (rz.lo || 0) + 1; say((d > 0 ? "✗ Too high. " : "✗ Too low. ") + "Note is " + want + ", you sing " + you + (Math.abs(d) < 1 ? " (close, " + Math.round(Math.abs(d) * 100) + " cents off)" : ""), "bad font-semibold"); }

@@ -1,5 +1,5 @@
 // Gig Coach offline support. Page: network first, so updates arrive. Sounds: cache first.
-const CACHE = "gigcoach-v22";
+const CACHE = "gigcoach-v23";
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(["./", "manifest.webmanifest", "icon-192.png"]).catch(() => {}))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
@@ -8,6 +8,6 @@ self.addEventListener("fetch", e => {
   const same = u.origin === location.origin, lib = ["cdn.tailwindcss.com", "cdn.jsdelivr.net", "gleitz.github.io"].includes(u.hostname);
   if (!same && !lib) return;
   const put = res => { if (res && (res.ok || res.type === "opaque")) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(r, copy)); } return res; };
-  if (same && !/\/(snd|tabla)\/|\.png$/.test(u.pathname)) e.respondWith(fetch(r).then(put).catch(() => caches.match(r).then(m => m || caches.match("./"))));
+  if (same && !/\/(snd|tabla|pitch)\/|\.png$/.test(u.pathname)) e.respondWith(fetch(r).then(put).catch(() => caches.match(r).then(m => m || caches.match("./"))));
   else e.respondWith(caches.match(r).then(m => m || fetch(r).then(put)));
 });
