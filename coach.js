@@ -370,9 +370,11 @@ function coMiss(ds) { if (ds.length < 25) return; const d = today(), x = S.days[
 
 /* ---- 100 days: where you started, where you are, how far to go ---- */
 const CO_LV = [[0, "Starting"], [50, "Getting steady"], [70, "In tune"], [85, "Stage singer"]], coLv = a => CO_LV.filter(l => a >= l[0]).pop()[1];
+/* voice only: guitar chords do not count here */
+const coVoAcc = d => coAvg([(lastCheck(d) || {}).inTune, stepAcc(d, "voice"), stepAcc(d, "riyaz"), dayStats(d).ky, stepAcc(d, "reels")].filter(x => x !== null && x !== undefined));
 function coHund() {
-  if (!S.hund) S.hund = { start: today() }; const D = [...Array(100)].map((_, i) => addDays(S.hund.start, i)), n = Math.min(100, D.filter(d => d <= today()).length), row = D.slice(0, n).map((d, i) => ({ i, d, m: dayMin(d), a: dayAcc(d) })), got = row.filter(x => x.a !== null);
-  const old = Object.keys(S.days).concat((S.checks || []).map(c => c.d)).filter(d => d < S.hund.start).sort().map(dayAcc).filter(a => a !== null), base = old.length ? old[0] : got.length ? got[0].a : null, now = got.length ? coAvg(got.slice(-3).map(x => x.a)) : old.length ? old[old.length - 1] : null;
+  if (!S.hund) S.hund = { start: today() }; const D = [...Array(100)].map((_, i) => addDays(S.hund.start, i)), n = Math.min(100, D.filter(d => d <= today()).length), row = D.slice(0, n).map((d, i) => ({ i, d, m: dayMin(d), a: coVoAcc(d) })), got = row.filter(x => x.a !== null);
+  const old = Object.keys(S.days).concat((S.checks || []).map(c => c.d)).filter(d => d < S.hund.start).filter((d, i, A) => A.indexOf(d) === i).sort().map(coVoAcc).filter(a => a !== null).slice(-3), base = old.length ? coAvg(old) : got.length ? got[0].a : null, now = got.length ? coAvg(got.slice(-3).map(x => x.a)) : base;
   let pace = null; if (got.length >= 7) { const mx = got.reduce((a, x) => a + x.i, 0) / got.length, my = got.reduce((a, x) => a + x.a, 0) / got.length, v = got.reduce((a, x) => a + (x.i - mx) ** 2, 0), b = v ? got.reduce((a, x) => a + (x.i - mx) * (x.a - my), 0) / v : 0; pace = Math.max(0, Math.min(95, Math.round(my + b * (99 - mx)))); }
   const ms = Object.keys(S.days).filter(d => S.days[d].ms).sort().slice(-3).map(d => S.days[d].ms.c); return { D, n, row, done: row.filter(x => x.m >= 10).length, base, now, pace, miss: coAvg(ms) };
 }
