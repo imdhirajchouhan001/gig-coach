@@ -102,6 +102,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
   <span id="authBox"></span>
 </header>
 <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-ink text-stage font-semibold px-4 py-2 rounded-lg shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-20"></div>
+<div id="coach" class="hidden fixed inset-0 z-30 bg-stage overflow-y-auto" role="dialog" aria-label="Singing coach"></div>
 <div class="wrap">
   <div class="min-w-0"><div id="svDock" class="hidden"><div class="card"><div class="aspect-video max-h-[300px] mx-auto bg-panel2 rounded-lg overflow-hidden"><div id="svBox"></div></div></div></div><main id="main"></main></div>
   <aside>
@@ -131,6 +132,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
     <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples. Voice pitch: SwiftF0 by Lars Nieradzik (MIT).</div>
   </aside>
 </div>
+<script src="coach.js"></script>
 <script>
 "use strict";
 /* ---------- data ---------- */
@@ -233,10 +235,11 @@ function mergeState(a, b) {
   out.ref = {}; new Set([...Object.keys(a.ref || {}), ...Object.keys(b.ref || {})]).forEach(id => { const x = (a.ref || {})[id], y = (b.ref || {})[id]; out.ref[id] = !x ? y : !y ? x : { n: x.n.map((v, k) => v !== null && v !== undefined ? v : (y.n[k] !== undefined ? y.n[k] : null)) }; });
   { const gone = new Set([...(a.reelsGone || []), ...(b.reelsGone || [])]); out.reelsGone = [...gone]; out.reels = uniqBy(a.reels || [], b.reels || [], x => x.id).filter(x => !gone.has(x.id)).map(x => { const p = (a.reels || []).find(q => q.id === x.id), q = (b.reels || []).find(r => r.id === x.id); if (!p || !q) return JSON.parse(JSON.stringify(p || q)); const r = JSON.parse(JSON.stringify((p.mod || 0) >= (q.mod || 0) ? p : q)); r.plays = uniqBy(p.plays || [], q.plays || [], z => z.k); return r; }); }
   out.sref = {}; new Set([...Object.keys(a.sref || {}), ...Object.keys(b.sref || {})]).forEach(id => { const x = (a.sref || {})[id], y = (b.sref || {})[id]; if (!x || !y) { out.sref[id] = x || y; return; } const f = (u, v) => (u || []).map((q, k) => q !== null && q !== undefined ? q : ((v || [])[k] !== undefined ? v[k] : null)); out.sref[id] = { dur: x.dur || y.dur, n: f(x.n, y.n), c: f(x.c, y.c) }; });
+  if (a.fix || b.fix) out.fix = [...new Set([...(a.fix || []), ...(b.fix || [])].map(f => f.id))].map(id => { const p = (a.fix || []).find(f => f.id === id), q = (b.fix || []).find(f => f.id === id); return !p ? q : !q ? p : (p.fixed || 0) > (q.fixed || 0) || (p.fixed === q.fixed && p.tries >= q.tries) ? p : q; }).sort((x, y) => x.at - y.at).slice(-80);
   out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
 }
 const syShow = t => { const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
-const busyNow = () => rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (sv && (sv.t0 || sv.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
+const busyNow = () => co || rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (sv && (sv.t0 || sv.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
 const myDoc = () => FB.db.collection("users").doc(ME.uid);
 let needRender = false;
 /* new data came in while busy: show it as soon as the page is free */
@@ -381,7 +384,7 @@ const midiSwar = m => SWAR[(((m - sa()) % 12) + 12) % 12];
 let ac = null, analyser = null, micOn = false, buf = null, timer = null, capture = null, drone = null;
 let micGain = null, micErr = false, micStream = null, targetMidi = null, analyser2 = null, buf2 = null;
 const hist = []; // recent midi values (or null)
-const listeners = new Set();
+const listeners = new Set([m => coHear(m)]);
 async function micToggle() {
   if (micOn) { clearInterval(timer); micOn = false; if (micStream) micStream.getTracks().forEach(t => t.stop()); el("micBtn").textContent = "Mic on"; el("swar").textContent = "Mic is off"; return; }
   try {
@@ -961,7 +964,7 @@ window.paStart = async () => {
   if (pa) return paStop();
   if (!micOn) { await micToggle(); if (!micOn) return; }
   const s = cur(), sound = songChords(s).map(x => tr1(x, s.keyShift || 0, true));
-  pa = { t0: Date.now(), sound, pcs: new Set(sound.flatMap(chordPcs)), cf: 0, ch: 0, heard: "–", frames: [], chunks: [], speed: pa_speed, nt: 0, nh: 0 };
+  pa = { t0: Date.now(), sound, pcs: new Set(sound.flatMap(chordPcs)), cf: 0, ch: 0, heard: "–", frames: [], chunks: [], speed: pa_speed, nt: 0, nh: 0, tr: [], pos: [] };
   try { pa.rec = new MediaRecorder(micStream); pa.rec.ondataavailable = e => pa && pa.chunks.push(e.data); pa.rec.start(1000); } catch (e) { pa.rec = null; }
   pa.t = setInterval(paTick, 200); render();
   const box = el("paSheet"); if (box) box.scrollTop = 0;
@@ -969,7 +972,7 @@ window.paStart = async () => {
 let pa_speed = 4;
 function paTick() {
   if (analyser2) { analyser2.getFloatTimeDomainData(buf2); const d = detectChord(buf2, ac.sampleRate); if (d) { pa.cf++; pa.heard = d.name; const okc = pa.sound.some(w => chordMatch(d.name, w)); if (okc) pa.ch++; const g = el("paChordHear"); if (g) { g.textContent = okc ? "Guitar: ✓ Right. " + d.name + " is a chord of this song." : "Guitar: ✗ I hear " + d.name + ". Not a chord of this song."; g.className = okc ? "good font-semibold" : "bad font-semibold"; } } }
-  const box = el("paSheet"); if (box) box.scrollTop += pa_speed * 0.5;
+  const box = el("paSheet"); if (box) { box.scrollTop += pa_speed * 0.5; pa.pos.push([(Date.now() - pa.t0) / 1000, (box.scrollTop + box.clientHeight * 0.4) / box.scrollHeight]); }
   const b = el("paLive"); if (!b) return;
   const fr = pa.frames, inKey = fr.length ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null;
   b.innerHTML = `<span><span class="dim text-xs">TIME</span><br><b class="text-xl">${fmt(Math.floor((Date.now() - pa.t0) / 1000))}</b></span><span><span class="dim text-xs">CHORD I HEAR</span><br><b class="text-xl">${esc(pa.heard)}</b></span>
@@ -977,7 +980,7 @@ function paTick() {
     <span><span class="dim text-xs">RIGHT NOTES</span><br><b class="text-xl ${inKey === null ? "" : inKey >= 80 ? "good" : "warn"}">${inKey === null ? "–" : inKey + "%"}</b></span>`;
 }
 listeners.add(m => {
-  if (!pa) return; pa.nt++; if (m !== null) pa.nh++; const h = el("paHear"); if (m === null) { if (h) { h.textContent = "Voice: I cannot hear you."; h.className = "dim"; } return; }
+  if (!pa) return; pa.tr.push([(Date.now() - pa.t0) / 1000, m]); pa.nt++; if (m !== null) pa.nh++; const h = el("paHear"); if (m === null) { if (h) { h.textContent = "Voice: I cannot hear you."; h.className = "dim"; } return; }
   pa.frames.push(m); if (!h) return; const r = Math.round(m), pc = ((r % 12) + 12) % 12, off = m - r;
   if (pa.pcs.has(pc)) { const fine = Math.abs(off) <= 0.3; h.textContent = fine ? "Voice: ✓ Right. " + midiName(r) + " fits this song." : "Voice: " + midiName(r) + " fits, but slightly " + (off > 0 ? "too high." : "too low."); h.className = fine ? "good font-semibold" : "warn font-semibold"; }
   else { const up = pa.pcs.has((pc + 1) % 12), dn = pa.pcs.has((pc + 11) % 12); h.textContent = "Voice: ✗ " + midiName(r) + " is not in this song. " + (up && !dn ? "You are too low: go up to " + midiName(r + 1) + "." : dn && !up ? "You are too high: go down to " + midiName(r - 1) + "." : "Right notes near you: " + midiName(r - 1) + " or " + midiName(r + 1) + "."); h.className = "bad font-semibold"; }
@@ -985,10 +988,11 @@ listeners.add(m => {
 function paStop() {
   clearInterval(pa.t); const s = cur(), sec = Math.round((Date.now() - pa.t0) / 1000), fr = pa.frames;
   const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: fr.length >= 50 ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null, heard: pa.nt >= 50 ? Math.round(pa.nh / pa.nt * 100) : null };
+  const fx = sec >= 30 && fr.length >= 50 && pa.pcs.size ? coFind(pa.tr, coSongRef(pa.tr, pa.pcs), 0, true).slice(0, 4).map(f => { const q = pa.pos.find(x => x[0] >= f.a); return Object.assign(f, { song: s.id, pos: q ? Math.round(q[1] * 1000) / 1000 : null }); }) : [];
   const rec = pa.rec, chunks = pa.chunks; pa = null; paLast = { id: s.id, res, url: null };
   if (rec) { rec.onstop = async () => { const b = new Blob(chunks, { type: rec.mimeType }); paLast.url = URL.createObjectURL(b); if (sec >= 30) recPut(res.k, b); render(); if (sec >= 30) { const r = await strumAnalyse(b); if (r) { res.strum = r.steady; res.bpm = r.bpm; res.bpmFrom = r.from; res.bpmTo = r.to; save(); } if (resCard && resCard.title === "Recording · " + esc(s.title)) { resCard.note = strumWords(r) + " " + resCard.note; render(); } } }; rec.stop(); }
   if (sec >= 30) { s.plays = s.plays || []; s.plays.push(res); save(); }
-  if (sec >= 30) { const v = [res.chord, res.key].filter(q => q !== null); showScore("Recording · " + esc(s.title), v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null, "Listen to it below, then mark it."); } else { render(); toast("Under 30 seconds: not counted."); }
+  if (sec >= 30) { const v = [res.chord, res.key].filter(q => q !== null); showScore("Recording · " + esc(s.title), v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null, "Listen to it below, then mark it.", coSave("songs", s.title, fx)); } else { render(); toast("Under 30 seconds: not counted."); }
 }
 /* ---------- office mode: lyrics only, no sound ---------- */
 function vOffice() {
@@ -1087,7 +1091,7 @@ function accBreak(d) {
 }
 const whyLine = () => `<div class="text-accent font-semibold">${esc(S.why || "Warm low voice. Old songs made new.")} <span class="dim font-normal">· Stage ${S.gigs.length + 1} of 40</span></div>`;
 let resCard = null;
-function showScore(title, score, note) { resCard = { title, score, note }; render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+function showScore(title, score, note, fixes, line) { resCard = { title, score, note, fixes: fixes || [] }; if (fixes) coTell(score, resCard.fixes, line); render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
 const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); if (k === "reels") { const a = (S.reels || []).flatMap(r => (r.plays || []).filter(p => p.d === d && p.acc !== null && p.acc !== undefined).map(p => p.acc)); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } if (k === "voice") { const a = (S.lessons || []).filter(x => x.d === d && x.acc !== null).map(x => x.acc); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
 function stepMeter(d, k) {
   const b = BLOCKS.find(q => q[0] === k), sec = blockSec(d, k), pct = Math.min(100, sec / (b[2] * 60) * 100), acc = stepAcc(d, k), run = (bt && bt.key === k) || (k === "riyaz" && rz);
@@ -1098,9 +1102,10 @@ function stepMeter(d, k) {
 function scoreCard() {
   if (!resCard) return "";
   const d = today(), ya = dayAcc(addDays(d, -1)), a = dayAcc(d);
-  return `<div class="card !border-accent"><div class="row justify-between items-start"><div><div class="dim text-[13px]">${S.name ? esc(S.name) + ", session done" : "Session done"}</div><h2 class="m-0 text-xl">${resCard.title}</h2></div><button class="btn sm" onclick="resCard=null;render()">Close</button></div>
+  return `<div class="card !border-accent"><div class="row justify-between items-start"><div><div class="dim text-[13px]">${S.name ? esc(S.name) + ", session done" : "Session done"}</div><h2 class="m-0 text-xl">${resCard.title}</h2></div><button class="btn sm" onclick="coHush();resCard=null;render()">Close</button></div>
     ${resCard.score === null ? "" : `<div class="mt-3"><span class="big ${accCls(resCard.score)}">${resCard.score}%</span> <span class="dim">accuracy in this session</span></div>`}
     ${resCard.note ? `<div class="mt-1 font-semibold">${resCard.note}</div>` : ""}
+    ${coNextHTML()}${coList(resCard.fixes || [])}
     <div class="mt-3">${twoBig(d)}</div>${ya !== null && a !== null ? `<div class="dim text-[13px] mt-2">Yesterday accuracy ${ya}% <span class="${a >= ya ? "good" : "bad"}">${a >= ya ? "▲" : "▼"} ${Math.abs(a - ya)}</span></div>` : ""}
     <div class="mt-2">${whyLine()}</div>${weekBars()}</div>`;
 }
@@ -1163,7 +1168,7 @@ async function rzToggle() {
   if (rz) { rzStop(); render(); return; }
   const z = S.rz, seq = rzSeq(); if (!seq.length) { toast("Pattern is empty or not readable"); return; }
   await loadSounds(); await loadInst(z.inst); await loadTabla(); if (!micOn) await micToggle();
-  rz = { t0: Date.now(), seq, b: 0, pos: 0, next: ac.currentTime + 0.3, sched: [], beats: [], ok: 0, tot: 0, cur: null };
+  rz = { t0: Date.now(), seq, b: 0, pos: 0, next: ac.currentTime + 0.3, sched: [], beats: [], ok: 0, tot: 0, cur: null, nl: {}, bars: [], tr: [] };
   rz.t = setInterval(rzTick, 40); render();
 }
 function rzTick() {
@@ -1175,7 +1180,7 @@ function rzTick() {
     for (let k = 0; k < z.npb; k++) {
       const p = rz.pos++, cyc = echo ? p % (2 * L) : p % L, idx = cyc % L, mine = echo && cyc >= L, m = rz.seq[idx], t = rz.next + k * bd / z.npb, dur = bd / z.npb;
       if (m !== null && !mine) playNote(m, dur * 0.95, t - ac.currentTime, z.inst);
-      rz.sched.push({ t, end: t + dur, midi: m, idx, sing: echo ? mine : true, mine });
+      if (m !== null) { rz.bars.push({ m, s: t, e: t + dur, sing: echo ? mine : true }); if (rz.bars.length > 120) rz.bars.shift(); } rz.sched.push({ t, end: t + dur, midi: m, idx, sing: echo ? mine : true, mine });
     }
     rz.next += bd; rz.b++;
   }
@@ -1189,13 +1194,14 @@ listeners.add(m => {
   if (!rz.cur || !rz.cur.sing || rz.cur.midi === null) { say("Listen", "dim"); return; }
   if (m === null) { say("I cannot hear you. Sing louder.", "warn"); return; }
   if (ac.currentTime - rz.cur.t < 0.12) return;
+  { const c = rz.cur, q = rz.nl[c.idx] = rz.nl[c.idx] || { i: c.idx, m: c.midi, n: 0, ok: 0, s: [...Array(8)].map(() => []) }, e = coD(m, c.midi), k = Math.max(0, Math.min(7, Math.floor((ac.currentTime - c.t - 0.1) / (c.end - c.t) * 8))); q.n++; if (Math.abs(e) <= 0.25) q.ok++; if (q.s[k].length < 60) q.s[k].push(e); }
   const d = m - rz.cur.midi, want = swarHi(rz.cur.midi) + " (" + midiName(rz.cur.midi) + ")", you = swarHi(Math.round(m)) + " (" + midiName(Math.round(m)) + ")"; rz.tot++;
   if (Math.abs(d) <= 0.25) { rz.ok++; say("✓ Right. Note " + want, "good font-semibold"); }
   else { if (d > 0) rz.hi = (rz.hi || 0) + 1; else rz.lo = (rz.lo || 0) + 1; say((d > 0 ? "✗ Too high. " : "✗ Too low. ") + "Note is " + want + ", you sing " + you + (Math.abs(d) < 1 ? " (close, " + Math.round(Math.abs(d) * 100) + " cents off)" : ""), "bad font-semibold"); }
 });
 function rzStop() {
-  clearInterval(rz.t); { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].rzSec = (S.days[d].rzSec || 0) + Math.round((Date.now() - rz.t0) / 1000); save(); } const tot = rz.tot, sc = tot ? Math.round(rz.ok / tot * 100) : 0, hi = rz.hi || 0, lo = rz.lo || 0, side = hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : ""; rz = null; targetMidi = null; drawMeter(null);
-  if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); showScore("Sa Re Ga with tabla", sc, side + (sc >= 70 ? "Goal reached. Next time go 5 faster or pick harder notes." : sc >= 50 ? "Close. Do same notes again tomorrow at same speed." : "Go slower: lower speed by 10 and pick Slow.")); }
+  clearInterval(rz.t); { const d = today(); S.days[d] = S.days[d] || {}; S.days[d].rzSec = (S.days[d].rzSec || 0) + Math.round((Date.now() - rz.t0) / 1000); save(); } const nl = rz.nl, seq = rz.seq, tot = rz.tot, sc = tot ? Math.round(rz.ok / tot * 100) : 0, hi = rz.hi || 0, lo = rz.lo || 0, side = hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : ""; rz = null; targetMidi = null; drawMeter(null);
+  if (tot >= 100) { S.drills.push({ d: today(), score: sc, lvl: 0, kind: "riyaz", notes: [] }); save(); const rzFix = rzFixes(nl, seq).flatMap(f => coSave("riyaz", "Riyaz, note " + f.lab, [f])); showScore("Sa Re Ga with tabla", sc, side + (sc >= 70 ? "Goal reached. Next time go 5 faster or pick harder notes." : sc >= 50 ? "Close. Do same notes again tomorrow at same speed." : "Go slower: lower speed by 10 and pick Slow."), rzFix); }
 }
 const fmtC = x => x >= 3600 ? Math.floor(x / 3600) + ":" + String(Math.floor(x % 3600 / 60)).padStart(2, "0") + ":" + String(Math.floor(x % 60)).padStart(2, "0") : fmt(x);
 function stepClock(k) {
@@ -1215,18 +1221,22 @@ function rzPaint() {
   const t = el("rzTurn"); if (t) t.textContent = !rz ? "" : S.rz.mode !== "echo" ? "Sing together with harmonium" : rz.cur && rz.cur.mine ? "Your turn: sing it back" : "Listen";
   const sc = el("rzScore"); if (sc) sc.textContent = rz && rz.tot > 20 ? Math.round(rz.ok / rz.tot * 100) + "%" : "–";
 }
-window.rzSet = (k, v) => { S.rz[k] = ["bpm", "npb", "sa", "tvol"].includes(k) ? +v : v === "true" ? true : v === "false" ? false : v; save(); if (rz) { rz.seq = rzSeq(); if (k !== "bpm" && k !== "taal") rz.pos = 0; } if (drone && (k === "sa" || k === "first")) { droneToggle(); droneToggle(); } render(); };
+window.rzSet = (k, v) => { S.rz[k] = ["bpm", "npb", "sa", "tvol"].includes(k) ? +v : v === "true" ? true : v === "false" ? false : v; save(); if (rz) { rz.seq = rzSeq(); if (k !== "bpm" && k !== "taal") rz.nl = {}; if (k !== "bpm" && k !== "taal") rz.pos = 0; } if (drone && (k === "sa" || k === "first")) { droneToggle(); droneToggle(); } render(); };
 window.rzSave = () => { const nm = el("rzName").value.trim() || "My pattern " + (S.rz.saved.length + 1); if (!parseSwar(S.rz.custom).length) { toast("Pattern not readable"); return; } S.rz.saved.push({ name: nm, text: S.rz.custom }); S.rz.pat = "saved:" + (S.rz.saved.length - 1); save(); render(); toast("Saved: " + nm); };
 window.rzDel = () => { const i = +S.rz.pat.slice(6); S.rz.saved.splice(i, 1); S.rz.pat = "Straight"; save(); render(); };
+const rzWorst = nl => { const by = {}; Object.values(nl).forEach(q => { const x = by[q.m] = by[q.m] || { n: 0, ok: 0, q: null, wn: 0 }; x.n += q.n; x.ok += q.ok; if (q.n - q.ok > x.wn) { x.wn = q.n - q.ok; x.q = q; } }); return Object.values(by).filter(x => x.n >= 25 && x.q && x.ok / x.n < 0.6).sort((a, b) => (b.n - b.ok) - (a.n - a.ok)).slice(0, 3).map(x => x.q); };
+function rzFixes(nl, seq) {
+  return rzWorst(nl).map(q => { const ix = [q.i - 1, q.i, q.i + 1].filter(i => i >= 0 && i < seq.length && seq[i] !== null), u = ix.flatMap(i => [...Array(8)].map((_, k) => { const a = nl[i] && nl[i].s[k]; return a && a.length ? Math.round((seq[i] + coMed(a)) * 10) / 10 : null; })), d = q.s.flat().filter(v => Math.abs(v) > 0.25), c = coMed(d.map(Math.abs)) || 0, hi = d.filter(v => v > 0).length; return { st: 1, us: 0.125, r: ix.map(i => seq[i]), u, lab: swarName(q.m), worst: q.m, kind: c >= 2.5 ? "other" : hi > d.length / 2 ? "high" : "low", c: Math.round(c * 100), acc: Math.round(q.ok / q.n * 100), w: q.n - q.ok }; });
+}
 function vRiyaz() {
   const z = S.rz, seq = rzSeq(), taal = TAALS[z.taal], td = S.drills.filter(x => x.kind === "riyaz" && x.d === today()), last = td[td.length - 1];
   const sel = (k, opts, cls) => `<select class="${cls || "flex-1 min-w-[150px]"}" onchange="rzSet('${k}',this.value)">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(z[k]) === String(v) ? "selected" : ""}>${esc(l)}</option>`; }).join("")}</select>`;
   const fixed = z.pat === "Custom" || z.pat.startsWith("saved:");
-  return `<div class="card"><div class="row justify-between"><div class="row">
+  return (rz ? "" : coUstadCard()) + `<div class="card"><div class="row justify-between"><div class="row">
       <button class="btn primary !text-lg !px-6 !py-3" onclick="rzToggle()">${rz ? "Stop" : "Start riyaz"}</button>
       <div><div class="text-lg font-semibold" id="rzTurn"></div><div id="rzHear" class="text-lg dim"></div><div class="dim text-[13px]">${rz ? "" : "Use headphones. Harmonium plays notes with tabla. You sing same notes."}</div></div></div>
       <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">accuracy now</div></div></div>
-    <div class="mt-4">${clockBox("riyaz")}</div>
+    <div id="coNow" class="mt-4"></div><div class="mt-4">${clockBox("riyaz")}</div>
     <div class="row mt-3"><span class="dim text-[13px]">Speed</span><button class="btn sm" onclick="rzSet('bpm',${Math.max(40, z.bpm - 5)})">−</button><b class="min-w-[70px] text-center text-lg">${z.bpm} bpm</b><button class="btn sm" onclick="rzSet('bpm',${Math.min(240, z.bpm + 5)})">+</button>
       <span class="dim text-[13px] ml-3">Sa</span>${sel("sa", [43, 44, 45, 46, 47, 48, 49, 50].map(m => [m, NOTE[m % 12] + (m === 47 ? " (yours)" : "")]), "w-[120px]")}</div>
     ${last ? `<div class="mt-2.5">Last round today: <b class="${last.score >= 70 ? "good" : last.score >= 50 ? "warn" : "bad"}">${last.score}%</b> right notes. Counted for today (${streak()} days).</div>` : ""}</div>
@@ -1256,11 +1266,12 @@ function render() {
   el("main").innerHTML = scoreCard() + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "lesson" ? vLesson() : view === "song" ? vSong() : view === "reel" ? vReel() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
   if (view === "gig") gigFind();
   if (view === "lesson") lsMount();
+  coNowPaint();
   svAfterRender();
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
-const leave = () => { resCard = null; svClose(); if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
-window.go = v => { leave(); view = v; openSong = null; render(); };
+const leave = () => { resCard = null; clearTimeout(coNextT); coHush(); coRunIds = []; svClose(); if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
+window.go = v => { leave(); view = v; openSong = null; lsAuto = v === "lesson"; render(); };
 window.open_ = id => { leave(); view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); };
 
 let openStep = null;
@@ -1277,7 +1288,7 @@ function vToday() {
     reels: () => `${(S.reels || []).slice(-4).map(r => `<button class="btn" onclick="reelOpen('${r.id}')">${esc(r.title)}</button>`).join("")}<button class="btn ${(S.reels || []).length ? "sm" : "primary"}" onclick="go('setlist')">${(S.reels || []).length ? "All reels songs" : "Add a song with YouTube link"}</button>`,
     review: () => tbtn("review", "takes"), lyric: () => tbtn("lyric", "office"), study: () => tbtn("study")
   };
-  return `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${accBreak(d)}${weekBars()}</div>
+  return coHundStrip() + `<div class="card">${whyLine()}<div class="dim text-[13px] mt-2 mb-2">${pday().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${dayScore(d)} of ${BLOCKS.length} steps done · ${st} day streak</div>${twoBig(d)}${accBreak(d)}${weekBars()}</div>
   <div class="card !py-1"><div class="row justify-end dim text-xs pt-2"><span>bar = time done of time you must do · accuracy = how right you were</span></div>${BLOCKS.map((b, i) => { const sec = blockSec(d, b[0]), done = sec >= b[2] * 60, on = next && next[0] === b[0], open = openStep ? openStep === b[0] : on, run = bt && bt.key === b[0];
     return `<div class="border-b border-line last:border-0 py-3"><div class="row cursor-pointer" onclick="step_('${b[0]}')"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${done ? "bg-good text-stage" : on ? "bg-accent text-onaccent" : "bg-panel2"}">${done ? "✓" : i + 1}</span>
        <div class="flex-1 min-w-0"><b>${b[1]}</b>${stepMeter(d, b[0])}${open ? `<div class="dim text-[13px] mt-1.5">${b[3]}</div>` : ""}</div></div>
@@ -1301,6 +1312,7 @@ function vMore() {
     <div class="text-[13px] mt-1"><b>iPhone:</b> open this page in Safari, tap Share, tap "Add to Home Screen".<br><b>Android:</b> open this page in Chrome, tap ⋮ menu, tap "Install app" or "Add to Home screen".</div>
     <div class="dim text-[13px] mt-1">Sign in above, and phone shows same progress as computer.</div></div>
   <div class="card"><div class="row"><span class="dim text-[13px]">Name shown on score card</span><input class="flex-1 min-w-[140px]" value="${esc(S.name || "")}" placeholder="Your name" onchange="S.name=this.value.trim();save()"></div>
+    <label class="row mt-2 text-[13px] cursor-pointer"><input type="checkbox" class="!w-auto" ${S.say === false ? "" : "checked"} onchange="S.say=this.checked;save();if(!this.checked)coHush()"> Coach speaks my mistakes after practice</label>
     <div class="row mt-2"><span class="dim text-[13px]">Why me, in one line</span><input class="flex-1 min-w-[220px]" value="${esc(S.why || "")}" placeholder="Warm low voice. Old songs made new." onchange="S.why=this.value.trim();save()"></div>
     <div class="dim text-xs mt-1.5">Shown on top of Today and on every score card. One sentence a stranger can repeat about you. Change it when you find a truer one.</div></div><div class="card"><h2>More</h2>${b("guitar", "Guitar routine", "15 minutes: warm-up, chord changes, rhythm, technique. Barre help. Theory.")}${b("office", "Lyrics by heart", "For phone, away from guitar. No sound.")}${b("tools", "Tuner, metronome, slow-down player", "Small helpers.")}${b("gig", "Gig night", "Big-text song sheets on stage, request list, gig log.")}</div>`;
 }
@@ -1338,7 +1350,7 @@ function vSong() {
   return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
       <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${pa_speed}" class="w-[100px] !p-0" oninput="pa_speed=+this.value"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div>` : ""}
-    <div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div></div>
+    ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div></div>
   ${lp ? `<div class="card"><h2>Your recording · ${fmt(lp.res.sec)}</h2>
     <div class="row"><div><div class="dim text-xs">GUITAR: RIGHT CHORDS</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
       <div><div class="dim text-xs">VOICE AND GUITAR: RIGHT NOTES</div><div class="text-2xl font-bold">${pct(lp.res.key, 80)}${prev ? diff(lp.res.key, prev.key) : ""}</div></div></div>
@@ -1363,7 +1375,7 @@ function vSong() {
     <h3>Notes</h3><textarea class="!min-h-[60px]" placeholder="Where you breathe, what to say before song, trouble lines" oninput="typeSave('notes',this.value)" onchange="fld('notes',this.value)">${esc(s.notes)}</textarea></details>`;
 }
 /* ---------- sing with original song: YouTube video of the song, tool learns singer's notes and chords, then scores your voice ---------- */
-let sv = null, svOpen = false, scap = null, openReel = null, svMsg = "";
+let svAuto = false, sv = null, svOpen = false, scap = null, openReel = null, svMsg = "";
 const reel = () => (S.reels || []).find(x => x.id === openReel);
 const ytId = u => { const m = String(u || "").match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/) || String(u || "").trim().match(/^([\w-]{11})$/); return m ? m[1] : null; };
 const sref = id => (S.sref || {})[id] || null;
@@ -1371,7 +1383,7 @@ const srefKnown = id => { const r = sref(id); return r && r.n.length ? Math.roun
 const svTime = () => { try { return sv && sv.player && sv.player.getCurrentTime ? sv.player.getCurrentTime() : null; } catch (e) { return null; } };
 const svDur = () => { try { return sv && sv.player && sv.player.getDuration ? Math.round(sv.player.getDuration()) : 0; } catch (e) { return 0; } };
 window.reelAdd = () => { const id = ytId((el("rlLink") || {}).value), t = ((el("rlTitle") || {}).value || "").trim(); if (!id) { toast("Paste a YouTube link first"); return; } S.reels = S.reels || []; let r = S.reels.find(x => x.yt === id); if (!r) { r = { id: "r" + Date.now(), title: t || "Song " + (S.reels.length + 1), yt: id, keyShift: 0, plays: [], mod: Date.now() }; S.reels.push(r); save(); } reelOpen(r.id); };
-window.reelOpen = id => { leave(); view = "reel"; openReel = id; svOpen = true; render(); };
+window.reelOpen = id => { leave(); view = "reel"; openReel = id; svOpen = true; svAuto = true; render(); };
 window.reelDel = () => { const r = reel(); if (!r || !confirm("Remove " + r.title + " from Reels practice?")) return; svClose(); S.reels = S.reels.filter(x => x.id !== r.id); S.reelsGone = [...(S.reelsGone || []), r.id]; save(); go("setlist"); };
 window.reelKey = v => { const r = reel(); r.keyShift = +v; r.mod = Date.now(); save(); render(); };
 function svClose() { if (!sv) { svOpen = false; return; } if (sv.t0) svCommit(); svSaveRef(); scapStop(); try { sv.player && sv.player.destroy && sv.player.destroy(); } catch (e) {} const box = el("svDock"); if (box) { box.classList.add("hidden"); box.querySelector(".aspect-video").innerHTML = '<div id="svBox"></div>'; } sv = null; svOpen = false; }
@@ -1381,8 +1393,8 @@ function svAfterRender() {
   dock.classList.remove("hidden");
   if (!sv || sv.vid !== s.yt) {
     if (sv) svClose(); svOpen = true;
-    sv = { sid: s.id, vid: s.yt, player: null, t0: null, sec: 0, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, cap: {}, ccap: {}, n: 0, nt: 0, nh: 0, learn: false, chord: "–" };
-    const make = () => { if (!sv || !el("svBox")) return; sv.player = new YT.Player("svBox", { videoId: s.yt, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1 }, events: { onStateChange: e => svState(e.data), onReady: () => svPaint() } }); };
+    sv = { sid: s.id, vid: s.yt, player: null, t0: null, sec: 0, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, cap: {}, ccap: {}, n: 0, nt: 0, nh: 0, learn: false, chord: "–", tr: [], auto: 0 };
+    const make = () => { if (!sv || !el("svBox")) return; sv.player = new YT.Player("svBox", { videoId: s.yt, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, autoplay: svAuto ? 1 : 0 }, events: { onStateChange: e => svState(e.data), onReady: e => { if (svAuto) { svAuto = false; e.target.playVideo(); } svPaint(); } } }); };
     if (window.YT && YT.Player) make(); else { const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { if (prev) prev(); make(); }; if (!el("ytApi")) { const sc = document.createElement("script"); sc.id = "ytApi"; sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); } }
   }
   svPaint();
@@ -1396,7 +1408,7 @@ function svState(st) {
   if (sv.learn) { if (st === 1 && sv.player.getPlaybackRate && sv.player.getPlaybackRate() !== 2) sv.player.setPlaybackRate(2); if (st === 0) { const snd = scap && scap.ticks ? Math.round(scap.loud / scap.ticks * 100) : 0; svSaveRef(); save(); sv.learn = false; scapStop(); try { sv.player.setPlaybackRate(1); } catch (e) {} { const k = srefKnown(sv.vid); svMsg = snd < 20 ? "Tool got almost no sound from the video (" + snd + "% of the time). Teach again and switch on \"Also share tab audio\" in the share box." : k < 30 ? "Tool heard the video but found a clear singer note in only " + k + "% of it. Score will be rough for this song." : ""; toast("Tool learned this song: singer note found in " + k + "% of it."); } } svPaint(); return; }
   if (st === 1) { if (!sv.t0) sv.t0 = Date.now(); if (!micOn) micToggle().then(svPaint); }
   else if (st === 2 || st === 0) svCommit();
-  if (st === 0) svFinish(); else svPaint();
+  if (st === 0) svFinish(true); else svPaint();
 }
 window.svPlay = async () => { if (!sv || !sv.player || !sv.player.playVideo) { toast("Video is still loading."); return; } if (sv.t0) { sv.userPause = true; sv.player.pauseVideo(); return; } if (sv.learn) { toast("Tool is still learning. Wait until video ends."); return; } if (!micOn) await micToggle(); sv.player.playVideo(); };
 let svDevAt = 0; try { navigator.mediaDevices.addEventListener("devicechange", () => { svDevAt = Date.now(); }); } catch (e) {}
@@ -1406,13 +1418,15 @@ window.svLearn = async () => {
   if (!scap) await scapStart(); if (!scap) return;
   if (sv.t0) { sv.userPause = true; sv.player.pauseVideo(); svCommit(); } if (S.sref && S.sref[sv.vid]) delete S.sref[sv.vid]; sv.cap = {}; sv.ccap = {}; scap.ticks = scap.loud = scap.found = 0; sv.learn = true; sv.retry = 0; sv.player.seekTo(0, true); sv.player.playVideo(); svPaint();
 };
-window.svFinish = () => {
-  if (!sv) return; svCommit(); svSaveRef(); const s = (S.reels || []).find(x => x.id === sv.sid), sec = sv.sec, tot = sv.tot, acc = tot >= 50 ? Math.round(sv.ok / tot * 100) : null, hi = sv.hi, lo = sv.lo, dur = svDur() || sec;
+window.svFinish = ended => {
+  if (!sv) return; svCommit(); svSaveRef(); const s = (S.reels || []).find(x => x.id === sv.sid), rf = sref(sv.vid), rv = s && rf && sv.sec >= 30 ? coReview("reels", s.title, sv.vid, sv.tr, rf.n, s.keyShift || 0) : null; if (rv) { sv.auto = rv.auto; Object.assign(sv, rv.sc); } const sec = sv.sec, tot = sv.tot, acc = tot >= 50 ? Math.round(sv.ok / tot * 100) : null, hi = sv.hi, lo = sv.lo, dur = svDur() || sec;
   const heard = sv.nt >= 50 ? Math.round(sv.nh / sv.nt * 100) : null, map = lsMapArr(sv.seg, dur);
-  sv.sec = 0; sv.ok = sv.tot = sv.hi = sv.lo = sv.nt = sv.nh = 0; sv.seg = {};
+  sv.sec = 0; sv.ok = sv.tot = sv.hi = sv.lo = sv.nt = sv.nh = 0; sv.seg = {}; sv.tr = [];
   if (sec < 30 || !s) { save(); svPaint(); toast("Under 30 seconds: not counted."); return; }
   s.plays = s.plays || []; s.plays.push({ k: "v" + Date.now(), d: today(), sec, acc, heard, map }); s.mod = Date.now(); { const d = today(), x = S.days[d] = S.days[d] || {}; x.t = x.t || {}; x.t.reels = (x.t.reels || 0) + sec; } save();
-  showScore("Reels practice · " + esc(s.title), acc, acc === null ? (srefKnown(s.yt) < 30 ? "Time is saved. No score yet: tool does not know this song's notes. Press \"Teach tool this song\" once." : "Time is saved. No score: microphone did not hear enough singing.") : "Checked against the singer's notes in the video. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") + (acc >= 70 ? "Goal reached." : "Repeat the red parts of the map."));
+  showScore("Reels practice · " + esc(s.title), acc, acc === null ? (srefKnown(s.yt) < 30 ? "Time is saved. No score yet: tool does not know this song's notes. Press \"Teach tool this song\" once." : "Time is saved. No score: microphone did not hear enough singing.") : "Checked against the singer's notes in the video. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") + (acc >= 70 ? "Goal reached." : "Do the parts below again."), rv ? rv.ids : [], rv ? coScaleLine(rv.auto) : "");
+  if (rv && rv.auto && resCard) { resCard.note = coScaleLine(rv.auto) + resCard.note; render(); }
+  if (ended) coQueue(s.id, rv && rv.ids.length);
 };
 function scapGraph(src, st) {
   // singer sits in the middle of the stereo picture, most instruments at the sides: mid = L+R, side = L-R, singer ≈ mid minus side
@@ -1470,12 +1484,13 @@ function svRefAt(t) { if (t === null || !sv) return []; const i = Math.floor(t /
 const svChords = id => { const r = sref(id); if (!r || !r.c) return []; const cnt = {}; r.c.forEach(x => { if (x) cnt[x] = (cnt[x] || 0) + 1; }); const tot = r.c.filter(Boolean).length; return Object.keys(cnt).filter(k => cnt[k] >= Math.max(2, tot * 0.04)).sort((a, b) => cnt[b] - cnt[a]).slice(0, 8); };
 listeners.add(m => {
   if (!sv || !sv.t0) return; sv.nt++; if (m !== null) sv.nh++;
-  const s = (S.reels || []).find(x => x.id === sv.sid), sh = (s && s.keyShift) || 0, vt = svTime(), h = el("svHear"); let txt = m === null ? "I cannot hear you. Sing with the singer." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
-  const r = sref(sv.vid), j = vt === null ? -1 : Math.floor(vt / 2); sv.chord = r && r.c && r.c[j] ? tr1(r.c[j], sh, true) : "–";
+  const s = (S.reels || []).find(x => x.id === sv.sid), vt = svTime(), key = (s && s.keyShift) || 0, rf = sref(sv.vid); if (vt !== null) { sv.tr.push([vt, m]); if (rf && sv.tr.length % 75 === 0) coRe(sv, rf.n, key); }
+  const sh = key + sv.auto, h = el("svHear"); let txt = m === null ? "I cannot hear you. Sing with the singer." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
+  const r = sref(sv.vid), j = vt === null ? -1 : Math.floor(vt / 2); sv.chord = r && r.c && r.c[j] ? tr1(r.c[j], key, true) : "–";
   if (m !== null && vt !== null) { const c = svRefAt(vt).map(x => x + sh);
     if (c.length) { const q = sv.seg[Math.floor(vt / SEG)] = sv.seg[Math.floor(vt / SEG)] || [0, 0], best = c.slice().sort((x, y) => Math.abs(pcDiff(m, x)) - Math.abs(pcDiff(m, y)))[0], d = pcDiff(m, best), nm = NOTE[((Math.round(best) % 12) + 12) % 12]; sv.tot++; q[1]++;
-      if (Math.abs(d) <= 0.35) { sv.ok++; q[0]++; txt = "✓ Right. Singer note " + nm + ", you " + midiName(Math.round(m)); cls = "good font-semibold"; }
-      else { if (d > 0) sv.hi++; else sv.lo++; txt = (d > 0 ? "✗ Too high. " : "✗ Too low. ") + "Singer note " + nm + ", you " + midiName(Math.round(m)); cls = "bad font-semibold"; } }
+      if (Math.abs(d) <= 0.35) { sv.ok++; q[0]++; txt = "✓ Right. " + (sv.auto ? "In your scale: " : "Singer note ") + nm + ", you " + midiName(Math.round(m)); cls = "good font-semibold"; }
+      else { if (d > 0) sv.hi++; else sv.lo++; txt = (d > 0 ? "✗ Too high. " : "✗ Too low. ") + (sv.auto ? "In your scale: " : "Singer note ") + nm + ", you " + midiName(Math.round(m)); cls = "bad font-semibold"; } }
     else txt = "Singer is not singing here (or tool did not learn this part)."; }
   if (h) { h.textContent = txt; h.className = "text-lg " + cls; }
   if (++sv.n % 25 === 0) svPaint(true);
@@ -1495,7 +1510,7 @@ function vReel() {
   const ch = svChords(s.yt).map(x => tr1(x, s.keyShift || 0, true)), plays = s.plays || [];
   return `<div class="card !border-accent"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button><a class="dim text-xs underline cursor-pointer" onclick="reelDel()">Remove</a></div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim text-[13px]">Reels practice · sing raw with the original song, voice only</div>
-    <div class="mt-3">${clockBox("reels")}</div>
+    <div id="coNow" class="mt-3"></div><div class="mt-3">${clockBox("reels")}</div>
     <div id="svLearnState" class="mt-3"></div>
     <div class="row mt-3 items-end"><button class="btn primary !text-base !px-5 !py-2.5" id="svBtn" onclick="svPlay()">▶ Mic on, play and sing</button><button class="btn" onclick="svFinish()">Finish and save score</button>
       <div class="ml-auto row"><div class="text-right"><div class="dim text-xs">CHORD NOW</div><div id="svChord" class="text-2xl font-bold">–</div></div><div class="text-right"><div class="dim text-xs">YOUR VOICE ACCURACY</div><div id="svAcc" class="text-2xl font-bold dim">–</div></div></div></div>
@@ -1613,7 +1628,7 @@ const LSETS = { mix: { name: "Unique mix", list: [
 ] } };
 let LESSONS = LSETS.mix.list;
 const lsSetKey = () => (S.lsSet && LSETS[S.lsSet]) ? S.lsSet : "mix";
-window.lsSetPick = k => { if (!LSETS[k] || (ls && ls.learn)) return; if (ls) lsCommit(); S.lsSet = k; save(); LESSONS = LSETS[k].list; ls = null; lsPlayer = null; lsPick = null; render(); };
+window.lsSetPick = k => { if (!LSETS[k] || (ls && ls.learn)) return; if (ls) lsCommit(); S.lsSet = k; save(); LESSONS = LSETS[k].list; ls = null; lsPlayer = null; lsPick = null; lsAuto = true; render(); };
 let lsAuto = false, ls = null, lsPlayer = null, lsPick = null, cap = null, capMsg = "";
 const STEP = 0.5, med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
 const pcDiff = (a, b) => { let d = (a - b) % 12; if (d > 6) d -= 12; if (d < -6) d += 12; return d; };
@@ -1671,13 +1686,14 @@ function lsPaint() {
 }
 window.lsToggle = async () => { if (!lsPlayer || !lsPlayer.playVideo) { toast("Video is still loading. Or press play on video itself."); return; } if (ls && ls.t0) { lsPlayer.pauseVideo(); return; } if (!micOn) await micToggle(); lsPlayer.playVideo(); lsPaint(); };
 window.lsFinish = ended => {
-  if (!ls) return; lsCommit(); const L = LESSONS[ls.i], a = analyse(ls.frames), match = ls.tot >= 50, acc = match ? Math.round(ls.ok / ls.tot * 100) : a && a.inTune !== null ? a.inTune : null, sec = ls.sec, hi = ls.hi, lo = ls.lo, tot = ls.tot;
+  if (!ls) return; lsCommit(); const L = LESSONS[ls.i], rf = refOf(L[0]), rv = rf && ls.sec >= 60 ? coReview("voice", L[1], L[0], ls.tr, rf.n, 0) : null; if (rv && rv.sc.tot >= 50) Object.assign(ls, rv.sc); if (rv) coRunIds.push(...rv.ids); const a = analyse(ls.frames), match = ls.tot >= 50, acc = match ? Math.round(ls.ok / ls.tot * 100) : a && a.inTune !== null ? a.inTune : null, sec = ls.sec, hi = ls.hi, lo = ls.lo, tot = ls.tot;
   if (sec < 60) { const nx = ls.i + 1; if (ended && nx < LESSONS.length) { ls = null; lsPlayer = null; lsPick = nx; lsAuto = true; render(); toast("Next video playing."); } else toast("Less than 1 minute done. Not saved."); return; }
   S.lessons = S.lessons || []; S.lessons.push({ d: today(), v: L[0], sec, acc, m: match ? 1 : 0, map: lsMapArr(ls.seg, L[2]) }); save();
   const nx = ls.i + 1; ls = null; lsPlayer = null; lsPick = null;
   /* video ended by itself: go straight on to the next video and play it */
   if (ended && nx < LESSONS.length) { lsPick = nx; lsAuto = true; render(); toast("Video " + nx + " done" + (acc === null ? "" : ": " + acc + "%") + ". Next video playing."); return; }
-  showScore("Lesson: " + L[1], acc, acc === null ? "Time is saved. No score: microphone did not hear enough singing." : (match ? "Checked against video notes. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") : "Video notes not learned yet, so this is only how steady your notes were. ") + (acc >= 70 ? "Goal reached in this lesson." : "Sing softer and listen to piano note first."));
+  showScore("Lesson: " + L[1], acc, acc === null ? "Time is saved. No score: microphone did not hear enough singing." : (match ? "Checked against video notes. " + (hi > lo * 1.5 && hi > tot * 0.15 ? "Mostly you sang too high. " : lo > hi * 1.5 && lo > tot * 0.15 ? "Mostly you sang too low. " : "") : "Video notes not learned yet, so this is only how steady your notes were. ") + (acc >= 70 ? "Goal reached in this lesson." : "Sing softer and listen to piano note first."), coTop(coRunIds), rv ? coScaleLine(rv.auto) : ""); coRunIds = [];
+  if (rv && rv.auto && resCard) { resCard.note = coScaleLine(rv.auto) + resCard.note; render(); }
 };
 const learnTodo = () => LESSONS.map((_, k) => k).filter(k => refKnown(LESSONS[k][0]) < 80);
 window.learnAll = async () => {
@@ -1693,9 +1709,9 @@ function learnNext() {
   ls = { i: todo[0], frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, learn: true };
   lsPlayer.loadVideoById(LESSONS[todo[0]][0]); lsPaint();
 }
-window.lsGo = i => { if (ls) lsCommit(); ls = null; lsPlayer = null; lsPick = i; render(); };
+window.lsGo = i => { if (ls) lsCommit(); ls = null; lsPlayer = null; lsPick = i; lsAuto = true; render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
 function lsMount() {
-  const i = lsIdx(), id = LESSONS[i][0]; ls = ls && ls.i === i ? ls : { i, frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {} };
+  const i = lsIdx(), id = LESSONS[i][0]; ls = ls && ls.i === i ? ls : { i, frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, tr: [], auto: 0 };
   const make = () => { if (view !== "lesson" || !el("ytBox")) return; lsPlayer = new YT.Player("ytBox", { videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, autoplay: lsAuto ? 1 : 0 }, events: { onStateChange: e => lsState(e.data), onReady: e => { if (lsAuto) { lsAuto = false; e.target.playVideo(); } } } }); };
   if (window.YT && YT.Player) make(); else { window.onYouTubeIframeAPIReady = make; if (!el("ytApi")) { const sc = document.createElement("script"); sc.id = "ytApi"; sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); } }
   lsPaint();
@@ -1712,21 +1728,22 @@ function mapHTML(arr, jump, fn = "lsSeek") {
 window.lsSeek = t => { if (lsPlayer && lsPlayer.seekTo) { lsPlayer.seekTo(t, true); toast("Jumped to " + fmt(t)); } };
 function lsMapPaint() { const e = el("lsMap"); if (e && ls) e.innerHTML = mapHTML(lsMapArr(ls.seg, LESSONS[ls.i][2]), true); }
 listeners.add(m => {
-  if (!ls || !ls.t0) return; ls.frames.push(m); const h = el("lsHear"), e = el("lsAcc"); let txt = m === null ? "I cannot hear you. Sing along with the video." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
-  if (m !== null) { const vt = lsTime(), tt = vt === null ? ls.sec + (Date.now() - ls.t0) / 1000 : vt, q = ls.seg[Math.floor(tt / SEG)] = ls.seg[Math.floor(tt / SEG)] || [0, 0], c = refAt(vt); let good = Math.abs(m - Math.round(m)) <= 0.15;
+  if (!ls || !ls.t0) return; ls.frames.push(m); { const vt = lsTime(), rf = refOf(LESSONS[ls.i][0]); if (vt !== null) { ls.tr.push([vt, m]); if (rf && ls.tr.length % 75 === 0) coRe(ls, rf.n, 0); } } const h = el("lsHear"), e = el("lsAcc"); let txt = m === null ? "I cannot hear you. Sing along with the video." : "I hear you: " + midiName(Math.round(m)), cls = m === null ? "warn" : "dim";
+  if (m !== null) { const vt = lsTime(), tt = vt === null ? ls.sec + (Date.now() - ls.t0) / 1000 : vt, q = ls.seg[Math.floor(tt / SEG)] = ls.seg[Math.floor(tt / SEG)] || [0, 0], c = refAt(vt).map(x => x + ls.auto); let good = Math.abs(m - Math.round(m)) <= 0.15;
     if (c.length) { const d = c.map(r => pcDiff(m, r)).sort((x, y) => Math.abs(x) - Math.abs(y))[0], r = c.slice().sort((x, y) => Math.abs(pcDiff(m, x)) - Math.abs(pcDiff(m, y)))[0]; ls.tot++; good = Math.abs(d) <= 0.35;
-      if (good) { ls.ok++; txt = "✓ Right. Video note " + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "good font-semibold"; }
-      else { if (d > 0) ls.hi++; else ls.lo++; txt = (d > 0 ? "✗ Too high. " : "✗ Too low. ") + "Video note " + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "bad font-semibold"; } }
+      if (good) { ls.ok++; txt = "✓ Right. " + (ls.auto ? "In your scale: " : "Video note ") + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "good font-semibold"; }
+      else { if (d > 0) ls.hi++; else ls.lo++; txt = (d > 0 ? "✗ Too high. " : "✗ Too low. ") + (ls.auto ? "In your scale: " : "Video note ") + NOTE[((Math.round(r) % 12) + 12) % 12] + ", you " + midiName(Math.round(m)); cls = "bad font-semibold"; } }
     q[1]++; if (good) q[0]++; }
   if (h) { h.textContent = txt; h.className = "text-lg " + cls; }
   if (++ls.n % 25 === 0) { lsMapPaint(); if (e) { const a = ls.tot >= 25 ? Math.round(ls.ok / ls.tot * 100) : ls.n % 125 === 0 ? (analyse(ls.frames) || {}).inTune : undefined; if (a !== undefined && a !== null) { e.textContent = a + "%"; e.className = "text-2xl font-bold " + accCls(a); } } }
 });
 function vLesson() {
   LESSONS = LSETS[lsSetKey()].list; if (lsPick !== null && lsPick >= LESSONS.length) lsPick = null; const i = lsIdx(), L = LESSONS[i], tot = LESSONS.reduce((a, x) => a + x[2], 0);
-  return `<div class="card"><div class="row justify-between"><h2 class="m-0">Voice lesson · ${Math.round(tot / 60)} minutes</h2><button class="btn sm" onclick="go('today')">Back to Today</button></div>
+  return coJacCard() + `<div class="card"><div class="row justify-between"><h2 class="m-0">Voice lesson · ${Math.round(tot / 60)} minutes</h2><button class="btn sm" onclick="go('today')">Back to Today</button></div>
     <div class="row mb-2">${Object.keys(LSETS).map(k => `<button class="btn sm ${k === lsSetKey() ? "primary" : ""}" onclick="lsSetPick('${k}')">${LSETS[k].name} · ${Math.round(LSETS[k].list.reduce((a, x) => a + x[2], 0) / 60)} min</button>`).join("")}</div><div class="dim text-[13px] mb-3">Same ${LESSONS.length} videos, in this order. Do all ${LESSONS.length}. Sing along; tool listens and scores you.</div>${clockBox("voice")}</div>
   <div class="card"><div class="row justify-between"><b>Video ${i + 1} of ${LESSONS.length}: ${esc(L[1])}</b><span class="dim text-[13px]">${fmt(L[2])}</span></div><div class="dim text-[13px] mb-2">Why this one: ${L[3]}</div>
     <div class="w-full aspect-video rounded-lg overflow-hidden bg-panel2"><div id="ytBox"></div></div>
+    <div id="coNow" class="mt-3"></div>
     <div class="row mt-3"><button class="btn primary" id="lsBtn" onclick="lsToggle()">▶ Microphone on and play</button><button class="btn" onclick="lsFinish()">Finish and get score</button>
       <div class="ml-auto text-right"><div class="dim text-xs">ACCURACY IN THIS VIDEO</div><div id="lsAcc" class="text-2xl font-bold dim">–</div></div></div>
     <div id="lsHear" class="dim mt-2 text-lg">Headphones on.</div>
@@ -1764,6 +1781,7 @@ function vReport() {
     <div class="text-[13px] mt-2">Time:${ym ? arrow(m, ym, " min") : ' <span class="dim">no data for yesterday</span>'} · Accuracy:${arrow(a, ya, "%") || ' <span class="dim">nothing to compare yet</span>'}</div></div>
   <div class="card"><h2>Each step today</h2>${BLOCKS.map((b, i) => `<div class="py-2 border-b border-line last:border-0"><b>${i + 1}. ${b[1]}</b>${stepMeter(d, b[0])}</div>`).join("")}</div>
   <div class="card"><h2>What went well</h2>${m ? `<div>${good.length ? "Finished in full: " + good.join(", ") + "." : "No step finished in full yet."}${top ? " Best accuracy: " + top.b[1] + ", " + top.acc + "%." : ""}</div>` : "<div>No practice recorded today.</div>"}</div>
+  ${coDay()}
   <div class="card !border-accent"><h2>Improve tomorrow</h2>${imp.length ? imp.map((x, i) => `<div class="py-2 border-b border-line last:border-0"><b>${i + 1}. ${x[0]}</b><div>${x[1]}</div></div>`).join("") : "<div>All goals reached today. Repeat same plan tomorrow.</div>"}
     <div class="dim text-xs mt-2">These tips come from this tool's simple rules on your numbers. They are not a teacher's judgement.</div></div>`;
 }
@@ -1774,7 +1792,7 @@ function vProgress() {
   const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
   const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d), p: dayPts(d), vc: (lastCheck(d) || {}).inTune ?? null }; });
   const pc = (v, ok) => v === null ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
-  return `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Accuracy</td><td>Time</td><td>Voice test</td><td>Sa Re Ga time</td><td>Right notes</td><td>Songs recorded</td><td>Right chords</td><td>Right notes in songs</td></tr>
+  return coHundCard() + coProgress() + `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Accuracy</td><td>Time</td><td>Voice test</td><td>Sa Re Ga time</td><td>Right notes</td><td>Songs recorded</td><td>Right chords</td><td>Right notes in songs</td></tr>
     ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="${accCls(dayAcc(q.d))}">${dayAcc(q.d) === null ? "–" : dayAcc(q.d) + "%"}</b></td><td><b class="${q.m >= DAYMIN ? "good" : ""}">${fmtH(q.m)}</b></td><td>${pc(q.vc, 70)}</td><td>${q.rm || "–"}${q.rm ? " min" : ""}</td><td>${pc(q.rs, 70)}</td><td>${q.n || "–"}</td><td>${pc(q.ch, 70)}</td><td>${pc(q.ky, 80)}</td></tr>`).join("")}</table>
     <div class="dim text-[13px] mt-2">Goals: ${DAYH} a day, voice test 70 (you started at 46), right notes 70%, right chords 70%. Days without practice are not shown.</div></div>` + vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div>
   <div class="card"><h2>Backup · laptop to phone</h2><div class="dim text-[13px] mb-2">All data lives in this browser only. Download backup weekly. To use on phone: send file to phone, open tool there, load it.</div>
