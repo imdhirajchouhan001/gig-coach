@@ -216,7 +216,7 @@ function fresh() {
 async function load() {
   try { const r = await fetch("api/state"); if (r.ok) { hasServer = true; const j = await r.json(); if (j && j.songs) S = j; } } catch (e) {}
   try { const o = JSON.parse(localStorage.getItem("gigcoach")); if (!S) S = o; else if (o && o.songs && (o.mod || 0) > (S.mod || 0)) S = mergeState(S, o); } catch (e) {} /* closing the tab saves here first */
-  if (!S || !S.songs) S = fresh();
+  if (!S || !S.songs) S = fresh(); oldKey(S);
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
   await Promise.race([phKeys(), new Promise(r => setTimeout(r, 1500))]); volPaint(); routeStart(); render(); fbStart(); setTimeout(strumBackfill, 3000); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
@@ -228,6 +228,8 @@ const FB_CFG = { apiKey: "AIzaSyBNRnnQ-cyNhJd6xYEvn7O_L7n0-wJf8zY", authDomain: 
 let FB = null, ME = null, syT = null, syBusy = false, syAt = 0, syUnsub = null;
 const uniq = (a, b) => { const out = [], seen = new Set(); [...(a || []), ...(b || [])].forEach(x => { const k = JSON.stringify(x); if (!seen.has(k)) { seen.add(k); out.push(x); } }); return out; };
 const uniqBy = (a, b, f) => { const m = new Map(); [...(a || []), ...(b || [])].forEach(x => { const k = f(x); if (!m.has(k)) m.set(k, x); }); return [...m.values()]; };
+/* before version 2 the guitar was counted as your voice, so those note scores are not shown any more (kept in "old") */
+const oldKey = o => { (o.songs || []).forEach(x => (x.plays || []).forEach(p => { if (!p.v && p.key !== null && p.key !== undefined) { p.old = p.key; p.key = null; } })); return o; };
 function mergeState(a, b) {
   if (!b || !b.songs) return a; if (!a || !a.songs) return b;
   const newer = (a.mod || 0) >= (b.mod || 0) ? a : b, older = newer === a ? b : a, out = JSON.parse(JSON.stringify(older));
@@ -248,10 +250,10 @@ function mergeState(a, b) {
   out.sref = {}; new Set([...Object.keys(a.sref || {}), ...Object.keys(b.sref || {})]).forEach(id => { const x = (a.sref || {})[id], y = (b.sref || {})[id]; if (!x || !y) { out.sref[id] = x || y; return; } const f = (u, v) => (u || []).map((q, k) => q !== null && q !== undefined ? q : ((v || [])[k] !== undefined ? v[k] : null)); out.sref[id] = { dur: x.dur || y.dur, n: f(x.n, y.n), c: f(x.c, y.c) }; });
   if (a.lsAt || b.lsAt) { out.lsAt = { ...(a.lsAt || {}) }; Object.entries(b.lsAt || {}).forEach(([k, p]) => { if (!out.lsAt[k] || p.at > out.lsAt[k].at) out.lsAt[k] = p; }); }
   if (a.fix || b.fix) out.fix = [...new Set([...(a.fix || []), ...(b.fix || [])].map(f => f.id))].map(id => { const p = (a.fix || []).find(f => f.id === id), q = (b.fix || []).find(f => f.id === id); return !p ? q : !q ? p : (p.fixed || 0) > (q.fixed || 0) || (p.fixed === q.fixed && p.tries >= q.tries) ? p : q; }).sort((x, y) => x.at - y.at).slice(-80);
-  out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
+  oldKey(out); out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
 }
 const syShow = t => { const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
-const busyNow = () => (view === "lesson" && lsAuto) || (view === "reel" && svAuto) || co || rz || pa || vc || (ls && (ls.t0 || ls.learn)) || (sv && (sv.t0 || sv.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
+const busyNow = () => (view === "lesson" && lsAuto) || (view === "reel" && svAuto) || co || rz || pa || nt || capture || vc || (ls && (ls.t0 || ls.learn)) || (sv && (sv.t0 || sv.learn)) || (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName));
 const myDoc = () => FB.db.collection("users").doc(ME.uid);
 let needRender = false;
 /* new data came in while busy: show it as soon as the page is free */
@@ -360,7 +362,7 @@ window.__detect = detectPitch;
 /* ---------- far-microphone voice pitch: SwiftF0 neural model (MIT, github.com/lars76/swift-f0), run by onnxruntime-web ----------
    Takes the last quarter second, evens out its loudness, and finds the voice in room noise. detectPitch above stays as fallback and for the tuner. */
 const ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
-const NP = { sess: null, p: null, busy: false, last: null, peak: 0, an: null, raw: null, ms: 0, WIN: 4096, AHEAD: 2, mode: "echo" };
+const NP = { sess: null, p: null, busy: false, last: null, peak: 0, an: null, raw: null, ms: 0, WIN: 4096, AHEAD: 2, mode: "echo", min: 0.5 };
 function npLoad() {
   return NP.p || (NP.p = (async () => {
     if (!window.ort) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = ORT + "ort.wasm.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("no library")); document.head.appendChild(sc); });
@@ -379,7 +381,7 @@ async function npDetect(raw, sr) {
   const f32 = v => new ort.Tensor("float32", Float32Array.of(v), []);
   const o = await NP.sess.run({ audio: new ort.Tensor("float32", x, [1, n]), fmin: f32(70), fmax: f32(700) });
   const c = o.confidence.data, j = c.length - 1 - NP.AHEAD;
-  NP.peak *= 0.998; if (c[j] < 0.5) return null;
+  NP.peak *= 0.998; if (c[j] < NP.min) return null;
   /* 30 dB below your own recent singing = left-over speaker sound or echo, not you */
   if (now < NP.peak * (NP.mode === "echo" ? 0.03 : 0.005)) return null; NP.peak = Math.max(NP.peak, now);
   return o.pitch.data[j];
@@ -463,7 +465,8 @@ function tick() {
   const show = m => { const ml = el("micLvl"); if (ml) { ml.style.width = Math.min(100, Math.sqrt(lv) * 220) + "%"; ml.className = "block h-full rounded-full " + (m === null ? "bg-warn" : "bg-good"); } onPitch(m); };
   if (!NP.sess || el("tuNote")) { const hz = detectPitch(buf, ac.sampleRate); show(hz ? hzToMidi(hz) : null); return; }
   if (NP.busy) { show(NP.last); return; }
-  NP.busy = true; NP.an.getFloatTimeDomainData(NP.raw); const t0 = performance.now();
+  /* Guitar or piano sounding with you: measured sureness is 0.5 to 0.75 for guitar alone and above 0.9 for a voice. At 0.5 a guitar alone was taken for a voice in 30 to 49% of the time, at 0.82 in about 2%. */
+  NP.min = pa || capture || nt ? 0.82 : 0.5; NP.busy = true; NP.an.getFloatTimeDomainData(NP.raw); const t0 = performance.now();
   npDetect(NP.raw, ac.sampleRate).then(hz => { NP.last = hz ? hzToMidi(hz) : null; }, () => { NP.last = null; NP.sess = null; }).then(() => { NP.busy = false; NP.ms = NP.ms * 0.9 + (performance.now() - t0) * 0.1; if (micOn) show(NP.last); });
 }
 function onPitch(m) {
@@ -947,7 +950,7 @@ const homeOf = s => s.home || HOME[norm(s.title)] || guessHome(s.sheet);
 const saMidi = pc => 42 + mod12(pc - 42);
 /* Sa nearest to the wanted one that a low capo can reach with the printed chords */
 function pickSa(h, want, low) {
-  let b = null; for (let c = 0; c <= 7; c++) { const d = mod12(h + c - want + 6) - 6; if (Math.abs(d) > 2) continue; const k = Math.abs(d) * (low && d > 0 ? 2 : 1) + c * 0.25 + (c > 5 ? 2 : 0); if (!b || k < b.k) b = { k, pc: mod12(h + c) }; }
+  let b = null; for (let c = 0; c <= 5; c++) { const d = mod12(h + c - want + 6) - 6; if (low && Math.abs(d) > 2) continue; const k = Math.abs(d) * (low && d > 0 ? 2 : 1) + c * 0.25; if (!b || k < b.k) b = { k, pc: mod12(h + c) }; }
   return b ? b.pc : mod12(want);
 }
 /* all about one song: home chord, Sa, capo. page = chords are read from the printed page, so they stay as printed if the capo can reach. */
@@ -955,7 +958,7 @@ function songKey(s, page) {
   const home = homeOf(s), cl = songChords(s); if (!home) return { home: null, sa: saMidi(s.sa === undefined ? sa() : s.sa), capo: null };
   const name = home.replace("?", ""), pc = s.sa === undefined ? pickSa(pcOf(name), sa()) : s.sa, K = { home: name, sure: !home.endsWith("?"), minor: isMin(name), sa: saMidi(pc), list: cl.length ? cl : [name], bare: !cl.length };
   const own = page || phOnly(s) || s.home || !cl.length ? name : guessHome(s.sheet).replace("?", ""), n = mod12(pc - pcOf(own)), easy = cl.length ? capoPlan(cl.join(" "), n) : capoPlan(own, n);
-  K.sound = n; if ((page || !cl.length) && n <= 7) { K.capo = n; K.tr = 0; if (n >= 5 && easy.capo < n) K.alt = easy.capo; } else { K.capo = easy.capo; K.tr = n - easy.capo; } K.hard = easy.hard; return K;
+  K.sound = n; K.own = own; if ((page || !cl.length) && n <= 7) { K.capo = n; K.tr = 0; if (n >= 5 && easy.capo < n) K.alt = easy.capo; } else { K.capo = easy.capo; K.tr = n - easy.capo; } K.hard = easy.hard; return K;
 }
 const onPage = s => phOnly(s) || (PHK.has(s.id) && phTab === "photo");
 const keyMap = (K, t) => K.list.slice(0, 8).map(c => `<span class="whitespace-nowrap"><b>${esc(c)}</b> becomes <b>${esc(tr1(c, t, true))}</b></span>`).join(", ");
@@ -970,25 +973,47 @@ async function pianoLoad() {
 }
 let pianoOn = [];
 const pianoHush = () => { pianoOn.forEach(n => { try { n.stop(); } catch (e) {} }); pianoOn = []; };
-const pianoHit = notes => { pianoHush(); pianoOn = notes.map((m, i) => SF.piano.play(m, ac.currentTime + i * 0.02, { gain: i ? 1.1 : 1.4, duration: 4 })); };
-/* notes of a chord: low root, then root, third and fifth near the singing range */
+const pianoHit = notes => { pianoHush(); pianoOn = notes.map((m, i) => SF.piano.play(m, ac.currentTime + i * 0.02, { gain: 1.2, duration: 4 })); };
+/* chord for singing: no bass, only its three notes, close together between E3 and D♯4 */
 const chordTri = c => { const b = pcOf(c), d = /dim/.test(c); return [0, isMin(c) || d ? 3 : 4, d ? 6 : 7].map(x => b + x); };
-const chordMidi = c => { const t = chordTri(c), b = saMidi(t[0]); return [b - 12 < 33 ? b : b - 12, ...t.map(x => b + x - t[0]), b + 12]; };
-const chordNotes = c => chordTri(c).map(x => NOTE[x % 12]).join(" ");
-const homeMidi = K => K.home ? chordMidi(tr1(K.home, mod12(K.sa - pcOf(K.home)), true)) : [K.sa - 12, K.sa, K.sa + 7, K.sa + 12];
+const chordMidi = c => chordTri(c).map(x => 52 + mod12(x - 52)).sort((x, y) => x - y);
+/* chord notes as Sa Re Ga of this song, so they are the same with any capo */
+const chordNotes = (c, sa0) => chordTri(c).map(x => SWAR[mod12(x - sa0)]).join(" ");
+const homeMidi = K => K.home ? chordMidi(tr1(K.home, mod12(K.sa - pcOf(K.home)), true)) : [52 + mod12(K.sa - 52), 52 + mod12(K.sa - 45)];
 function pianoStop() { if (piano) clearInterval(piano.t); piano = null; pianoHush(); }
 async function pianoStart() {
   const me = piano = { song: openSong, t: 0 }; render(); if (!await pianoLoad()) { if (piano === me) { piano = null; render(); } return; } if (piano !== me) return;
   const hit = () => { const s = cur(); if (s) pianoHit(homeMidi(songKey(s, onPage(s)))); }; hit(); me.t = setInterval(hit, 3600);
 }
 window.pianoToggle = () => { if (piano) { pianoStop(); render(); } else pianoStart(); };
-window.pianoTap = async (c, note) => { if (piano) { pianoStop(); render(); } if (await pianoLoad()) pianoHit(note === undefined ? chordMidi(c) : [note]); };
+window.pianoTap = async (c, note) => { if (piano) { pianoStop(); render(); } if (await pianoLoad()) pianoHit(note === undefined ? chordMidi(c) : [note, note + 12]); };
 window.songDrone = () => { droneToggle(); render(); };
 /* same tanpura, new Sa */
 const droneAgain = () => { if (piano) { pianoStop(); pianoStart(); } if (drone) { droneToggle(); droneToggle(); } };
 window.saStep = d => { const s = cur(); s.sa = mod12(songKey(s, onPage(s)).sa + d); s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
+window.capoSet = c => { const s = cur(), K = songKey(s, onPage(s)); s.sa = mod12(pcOf(K.own) + +c - K.tr); s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
 window.saReset = () => { const s = cur(); delete s.sa; s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
 window.homeSet = v => { const s = cur(); if (v) s.home = v; else delete s.home; delete s.sa; s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
+/* test my notes: piano plays one note, you sing it back. The wanted note is known here, so a wrong note is always told as wrong. */
+let nt = null, ntLast = null;
+const ntStop = () => { if (nt) { clearTimeout(nt.t); nt = null; pianoHush(); } };
+window.ntStart = async () => {
+  if (nt) { ntStop(); render(); return; } if (piano) pianoStop(); if (drone) droneToggle(); if (!await pianoLoad()) return; if (!micOn) { await micToggle(); if (!micOn) return; }
+  const s = cur(); if (!s) return; const K = songKey(s, onPage(s)), st = K.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11], lo = K.sa;
+  /* one note each from B2 to C4, the easy part of your voice, starting on Sa */
+  const all = st.map(x => lo + x).map(m => m > 60 ? m - 12 : m < 47 ? m + 12 : m), rest = all.slice(1); for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  nt = { id: s.id, sa: lo, Q: [all[0], ...rest], i: 0, win: [], got: [], on: false, res: [] }; ntLast = null; render(); ntNext();
+};
+function ntNext() {
+  const me = nt; me.on = false; me.got = []; me.win = []; pianoHit([me.Q[me.i], me.Q[me.i] + 12]); ntPaint();
+  me.t = setTimeout(() => { if (nt !== me) return; pianoHush(); me.t = setTimeout(() => { if (nt !== me) return; me.on = true; ntPaint(); me.t = setTimeout(() => { if (nt !== me) return; me.res.push(ntJudge(me.got, me.Q[me.i])); me.i++; if (me.i < me.Q.length) ntNext(); else { ntLast = { id: me.id, sa: me.sa, res: me.res }; nt = null; render(); } }, 3000); }, 500); }, 1500);
+}
+/* got = held notes heard in the singing time. The steady middle of them is what you sang. Octave does not matter. */
+function ntJudge(got, want) { if (got.length < 8) return { want, sang: null, ok: false }; const d = coMed(got.map(m => coD(m, want))); return { want, d: Math.round(d * 100) / 100, sang: mod12(want + Math.round(d)), ok: Math.abs(d) <= 0.3 }; }
+listeners.add(m => { if (!nt || !nt.on) return; nt.win.push(m); if (nt.win.length > 8) nt.win.shift(); const n = heldNote(nt.win); if (n !== null) nt.got.push(n); });
+const ntRow = (r, sa0) => `<span class="pill !text-sm ${r.ok ? "s3" : "s1"}">${SWAR[mod12(r.want - sa0)]} ${NOTE[mod12(r.want)]} ${r.ok ? "✓" : r.sang === null ? "not heard" : "✗ you sang " + (r.sang === mod12(r.want) ? (r.d > 0 ? "a little high" : "a little low") : NOTE[r.sang])}</span>`;
+function ntPaint() { const b = el("ntBox"); if (!b || !nt) return; b.innerHTML = `<b>Note ${nt.i + 1} of ${nt.Q.length}: ${SWAR[mod12(nt.Q[nt.i] - nt.sa)]} ${NOTE[mod12(nt.Q[nt.i])]}</b><div class="text-xl font-bold ${nt.on ? "good" : "dim"}">${nt.on ? "Sing now: aaa" : "Listen to piano"}</div><div class="row mt-2 !gap-1.5">${nt.res.map(r => ntRow(r, nt.sa)).join("")}</div>`; }
+const ntCard = s => { const L = ntLast && ntLast.id === s.id ? ntLast : null, n = L ? L.res.filter(r => r.ok).length : 0; return `<div class="row mt-3"><button class="btn ${nt ? "primary" : ""}" onclick="ntStart()">${nt ? "Stop test" : "Test my notes"}</button><span class="dim text-[13px]">Piano plays a note, you sing it back. Tool tells right or wrong. No guitar.</span></div>${nt ? '<div id="ntBox" class="mt-2 p-3 rounded-lg bg-panel2"></div>' : ""}${L ? `<div class="mt-2"><b class="${n >= 5 ? "good" : "warn"}">${n} of ${L.res.length} notes right</b><div class="row mt-1.5 !gap-1.5">${L.res.map(r => ntRow(r, L.sa)).join("")}</div></div>` : ""}`; };
 window.saTest = async () => {
   if (capture) return takeToggle(); if (piano) pianoStop(); const ok = await pianoLoad(); await takeToggle(); const s = cur();
   /* piano plays once first; listening starts after it, so its notes are not counted as voice */
@@ -1006,16 +1031,17 @@ function saFit(s, t) {
   droneAgain();
 }
 function keyCard(s) {
-  const pg = onPage(s), K = songKey(s, pg), NM = ["Sa", "Re", "Ga", "Ma", "Pa", "Dha", "Ni"], st = K.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11], big = (a, b) => `<div><div class="dim text-xs">${a}</div><div class="text-2xl font-bold text-accent">${b}</div></div>`;
+  const pg = onPage(s), K = songKey(s, pg), st = K.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11], big = (a, b) => `<div><div class="dim text-xs">${a}</div><div class="text-2xl font-bold text-accent">${b}</div></div>`;
   return `<div class="card" id="keyCard"><div class="row justify-between"><h2 class="m-0">Scale for your voice</h2><div class="row">${tanBtn()}${pianoBtn("")}</div></div>
-    <div class="row !gap-8 mt-2">${big("YOUR SA", NOTE[K.sa % 12])}${K.home ? big("CAPO", K.capo ? "Fret " + K.capo : "0 (no capo)") + big("SCALE", NOTE[K.sa % 12] + (K.minor ? " minor" : " major")) : ""}</div>
+    <div class="row !gap-6 mt-2">${big("YOUR SA", NOTE[K.sa % 12])}${K.home ? big("CAPO", K.capo ? "Fret " + K.capo : "None") + big("SCALE", NOTE[K.sa % 12] + (K.minor ? " minor" : " major")) : ""}</div>
     ${K.home ? `<div class="mt-2">${K.tr && pg ? `Change chords: ${keyMap(K, K.tr)}.` : pg ? "Play the chords printed on your page." : K.bare ? `Works with a chord sheet where ${esc(K.home)} is home chord. Sheet chords: ${K.tr ? "press " + esc(tr1(K.home, K.tr)) + " shape for " + esc(K.home) : "play as written"}.` : "Chords below are already changed for this capo."}</div>
     ${K.alt !== undefined ? `<div class="mt-1 dim text-[13px]">Fret ${K.capo} too high for your guitar? Use ${K.alt ? "capo " + K.alt : "no capo"} and change chords: ${keyMap(K, K.sound - K.alt)}.</div>` : ""}
-    <div class="row mt-2 !gap-1.5">${st.map((x, i) => `<button class="btn sm ${i ? "" : "!border-accent"}" onclick="pianoTap(null,${K.sa + x})">${NM[i]} <b>${NOTE[(K.sa + x) % 12]}</b></button>`).join("")}</div><div class="dim text-xs mt-1">Notes to sing. Press a note to hear it on piano. A song can touch one or two other notes.</div>
-    ${K.bare ? "" : `<div class="mt-3"><b>Song chords on piano</b></div><div class="row mt-1.5 !gap-1.5">${K.list.slice(0, 12).map(c => [tr1(c, K.tr, true), tr1(c, K.sound, true)]).map(([g, p]) => `<button class="btn sm" onclick="pianoTap('${p}')"><b>${esc(g)}</b> <span class="dim font-normal">${chordNotes(p)}</span></button>`).join("")}</div><div class="dim text-xs mt-1">Press a chord to hear it. First is the guitar chord you play${K.capo ? " with capo " + K.capo : ""}. Next to it are the notes you hear. Sing one of these notes.</div>`}`
+    <div class="row mt-2 !gap-1.5">${st.map((x, i) => `<button class="btn sm ${i ? "" : "!border-accent"}" onclick="pianoTap(null,${K.sa + x})">${SWAR[x]} <b>${NOTE[(K.sa + x) % 12]}</b></button>`).join("")}</div><div class="dim text-xs mt-1">Scale of this song. Press a note to hear it. The tune uses these notes, but tool does not know the tune itself. Small re, ga, dha, ni = komal. Small ma = normal Ma.</div>
+    ${K.bare ? "" : `<div class="mt-3"><b>Song chords on piano</b></div><div class="row mt-1.5 !gap-1.5">${K.list.slice(0, 12).map(c => [tr1(c, K.tr, true), tr1(c, K.sound, true)]).map(([g, p]) => `<button class="btn sm" onclick="pianoTap('${p}')"><b>${esc(g)}</b> <span class="dim font-normal">${chordNotes(p, K.sa)}</span></button>`).join("")}</div><div class="dim text-xs mt-1">Chord you play on guitar, then its notes as Sa Re Ga. These notes are safe places to hold your voice. They are not the tune of the song.</div>`}`
     : `<div class="mt-2"><b>Pick home chord to get capo.</b> Home chord is the chord where the song feels finished. Often it is the last chord.</div>`}
+    ${ntCard(s)}
     ${capture ? `<div class="mt-3 p-3 rounded-lg bg-panel2"><b>Sing the highest part now, no guitar.</b> Piano plays your scale once. Sing after it stops, 10 seconds or more.</div>` : ""}
-    <div class="row mt-3"><button class="btn ${capture ? "primary" : ""}" onclick="saTest()">${capture ? "Done" : "Check with my voice"}</button><button class="btn sm" onclick="saStep(-1)">Lower</button><button class="btn sm" onclick="saStep(1)">Higher</button>${s.sa !== undefined ? '<button class="btn sm" onclick="saReset()">Reset</button>' : ""}
+    <div class="row mt-3"><button class="btn ${capture ? "primary" : ""}" onclick="saTest()">${capture ? "Done" : "Check with my voice"}</button><button class="btn sm" onclick="saStep(-1)">Lower</button><button class="btn sm" onclick="saStep(1)">Higher</button>${K.home ? `<label class="row !gap-1.5 text-[13px]"><span class="dim">Capo on my guitar</span><select class="!w-[70px]" aria-label="Capo on my guitar" onchange="capoSet(this.value)">${[0, 1, 2, 3, 4, 5, 6, 7].map(c => `<option ${c === K.capo ? "selected" : ""}>${c}</option>`).join("")}</select></label>` : ""}${s.sa !== undefined ? '<button class="btn sm" onclick="saReset()">Reset</button>' : ""}
       <label class="row !gap-1.5 text-[13px]"><span class="dim">Home chord</span><select class="!w-[90px]" aria-label="Home chord of this song" onchange="homeSet(this.value)"><option value="">${K.home ? "auto" : "pick"}</option>${SH.flatMap(n => [n, n + "m"]).map(n => `<option ${K.home && tr1(K.home, 0) === n || (s.home === n) ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
     <div class="text-[13px] mt-2 ${s.saMsg ? "" : "dim"}">${s.saMsg ? esc(s.saMsg) : K.home && !K.sure ? "Home chord is a guess. If piano does not match the song, change Home chord." : "First setting uses your own Sa (" + NOTE[sa() % 12] + "). Check with my voice makes it exact."}</div></div>`;
 }
@@ -1039,6 +1065,32 @@ function detectChord(buf, sr) {
   return best.sc > 0.55 ? best : null;
 }
 window.__chord = detectChord;
+/* chord hearing for practice: listens to the last second, so the steady guitar stays and the moving voice drops out. Also works when the guitar is tuned a little high or low. */
+function chordSpec(buf, sr) {
+  let e = 0; for (let i = 0; i < buf.length; i++) e += buf[i] * buf[i]; if (Math.sqrt(e / buf.length) < 0.008) return null;
+  const n = buf.length >> 2, x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = (buf[4 * i] + buf[4 * i + 1] + buf[4 * i + 2] + buf[4 * i + 3]) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));
+  let best = null, be = -1;
+  for (const off of [-0.4, -0.2, 0, 0.2, 0.4]) {
+    const o = []; let t = 0;
+    for (let m = 40; m <= 79; m++) { const k = 2 * Math.cos(2 * Math.PI * 440 * Math.pow(2, (m + off - 69) / 12) / (sr / 4)); let a = 0, b = 0; for (let i = 0; i < n; i++) { const c = x[i] + k * a - b; b = a; a = c; } const v = Math.max(0, a * a + b * b - k * a * b); t += v; o.push(Math.sqrt(v)); }
+    t *= off ? 1 : 1.05; if (t > be) { be = t; best = o; }
+  }
+  const mx = Math.max(...best) || 1; return best.map(v => Math.sqrt(v / mx));
+}
+/* L = last few listens. song = chords of this song: they win only when two chords are almost equal. */
+function chordVote(L, song) {
+  if (L.length < 2) return null; const c = new Float32Array(12);
+  L[0].forEach((_, i) => { const m = i + 40; c[m % 12] += Math.min(...L.map(q => q[i])) * (m < 64 ? 1 : 0.6); });
+  const nn = Math.sqrt(c.reduce((a, b) => a + b * b, 0)) || 1, R = [];
+  for (let r = 0; r < 12; r++) for (const mi of [0, 1]) { const name = SH[r] + (mi ? "m" : ""); R.push({ name, sc: (c[r] * 1.1 + c[(r + 7) % 12] + c[(r + (mi ? 3 : 4)) % 12]) / 1.792 / nn + (song && song.includes(name) ? 0.02 : 0) }); }
+  R.sort((a, b) => b.sc - a.sc); return R[0].sc > 0.7 && R[0].sc - R[1].sc > 0.03 ? R[0] : null;
+}
+window.__vote = { chordSpec, chordVote };
+const chEar = { L: [], none: 0 };
+function hearChord(song) {
+  analyser2.getFloatTimeDomainData(buf2); const q = chordSpec(buf2, ac.sampleRate);
+  if (!q) { if (++chEar.none > 2) chEar.L = []; return null; } chEar.none = 0; chEar.L.push(q); if (chEar.L.length > 4) chEar.L.shift(); return chordVote(chEar.L, song);
+}
 const pcOf = n => { const m = n.match(/^([A-G])([#b♯♭]?)/); if (!m) return -1; const a = m[2] === "♯" ? "#" : m[2] === "♭" ? "b" : m[2]; return a === "b" ? FL[m[1] + a] : SH.indexOf(m[1] + a); };
 function chordMatch(heard, want) {
   if (pcOf(heard) !== pcOf(want.split("/")[0])) return false;
@@ -1050,12 +1102,12 @@ window.ccStart = async () => {
   if (cc) return ccStop(false);
   if (!micOn) { await micToggle(); if (!micOn) return; }
   const s = cur(), cl = songChords(s), c = songKey(s, onPage(s));
-  cc = { list: cl.map(x => ({ shape: tr1(x, c.tr), sound: tr1(x, c.sound) })), i: 0, ok: [], heard: "–", hit: 0 };
+  cc = { list: cl.map(x => ({ shape: tr1(x, c.tr), sound: tr1(x, c.sound), down: c.capo || 0 })), i: 0, ok: [], heard: "–", hit: 0 };
   cc.t = setInterval(ccTick, 200); render();
 };
 function ccTick() {
-  analyser2.getFloatTimeDomainData(buf2); const d = detectChord(buf2, ac.sampleRate);
-  cc.heard = d ? d.name : "–"; cc.hit = d && chordMatch(d.name, cc.list[cc.i].sound) ? cc.hit + 1 : 0;
+  const d = hearChord(), down = cc.list[cc.i].down;
+  cc.heard = d ? tr1(d.name, -down, true) : "–"; cc.hit = d && chordMatch(d.name, cc.list[cc.i].sound) ? cc.hit + 1 : 0;
   if (cc.hit >= 3) { cc.ok[cc.i] = true; cc.i++; cc.hit = 0; if (cc.i >= cc.list.length) return ccStop(true); }
   ccPaint();
 }
@@ -1068,7 +1120,7 @@ function ccStop(done) {
 function ccPaint() {
   const b = el("ccBox"); if (!b || !cc) return;
   b.innerHTML = `<div class="row">${cc.list.map((x, i) => `<span class="pill !text-sm !px-3 !py-1 ${cc.ok[i] === true ? "s3" : cc.ok[i] === false ? "s1" : i === cc.i ? "s2" : ""}">${esc(x.shape)}${cc.ok[i] === true ? " ✓" : cc.ok[i] === false ? " ✗" : ""}</span>`).join("")}</div>
-   <div class="row items-end mt-3"><div><div class="dim text-xs">STRUM NOW</div><div class="big">${esc(cc.list[cc.i].shape)}</div></div><div><div class="dim text-xs">TOOL HEARS (real pitch)</div><div class="text-2xl font-bold ${cc.hit ? "good" : ""}">${esc(cc.heard)}</div><div class="dim text-xs">wants ${esc(cc.list[cc.i].sound)}</div></div><button class="btn sm" onclick="ccSkip()">Skip</button></div>`;
+   <div class="row items-end mt-3"><div><div class="dim text-xs">STRUM NOW</div><div class="big">${esc(cc.list[cc.i].shape)}</div></div><div><div class="dim text-xs">TOOL HEARS</div><div class="text-2xl font-bold ${cc.hit ? "good" : ""}">${esc(cc.heard)}</div><div class="dim text-xs">guitar shape, capo ${cc.list[cc.i].down}</div></div><button class="btn sm" onclick="ccSkip()">Skip</button></div>`;
 }
 /* ---------- strum timing: finds strum hits in a recording, then checks tempo and steadiness ---------- */
 function strumCore(x, sr) {
@@ -1127,7 +1179,8 @@ window.paStart = async () => {
   if (pa) return paStop();
   if (!micOn) { await micToggle(); if (!micOn) return; }
   const s = cur(), K = songKey(s, onPage(s)), sound = songChords(s).map(x => tr1(x, K.sound || 0, true));
-  pa = { t0: Date.now(), sound, pcs: new Set(sound.flatMap(chordPcs)), cf: 0, ch: 0, heard: "–", frames: [], chunks: [], speed: pa_speed, nt: 0, nh: 0, tr: [], pos: [] };
+  chEar.L = []; const scale = K.home ? (K.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]).map(x => mod12(K.sa + x)) : [];
+  pa = { t0: Date.now(), sound, capo: K.capo || 0, cap0: K.capo || 0, scale, got: {}, win: [], held: 0, good: 0, now: null, pcs: new Set([...scale, ...sound.flatMap(chordPcs)]), cf: 0, ch: 0, heard: "–", frames: [], chunks: [], speed: pa_speed, nt: 0, nh: 0, tr: [], pos: [] };
   try { pa.rec = new MediaRecorder(micStream); pa.rec.ondataavailable = e => pa && pa.chunks.push(e.data); pa.rec.start(1000); } catch (e) { pa.rec = null; }
   pa.t = setInterval(paTick, 200); render();
   const box = el("paSheet") || el("paPhoto"); if (box) box.scrollTop = 0; paGlide();
@@ -1148,25 +1201,51 @@ function paGlide() {
   };
   requestAnimationFrame(step);
 }
+/* chord heard, always named as the shape on your guitar. If your chords fit another capo much better, the tool changes to that capo. */
+function paChord() {
+  const d = hearChord(pa.sound), g = el("paChordHear"); pa.now = d && pa.sound.some(w => chordMatch(d.name, w)) ? d.name : null; if (!d) return;
+  pa.cf++; pa.got[d.name] = (pa.got[d.name] || 0) + 1;
+  if (pa.cf >= 10 && pa.cf % 5 === 0 && pa.sound.length > 1) {
+    const fit = c => { const w = pa.sound.map(x => tr1(x, c - pa.capo, true)); let n = 0, kinds = 0; Object.entries(pa.got).forEach(([k, v]) => { if (w.includes(k)) { n += v; if (v >= 4) kinds++; } }); return kinds >= Math.min(3, w.length) ? n / pa.cf : 0; };
+    let b = pa.capo; for (let c = 0; c <= 7; c++) if (fit(c) > fit(b) + (c > 5 ? 0.1 : 0.02)) b = c;
+    if (b !== pa.capo && fit(b) >= (pa.cf < 40 ? 0.85 : 0.6) && fit(b) > fit(pa.capo) + (pa.cf < 40 ? 0.5 : 0.25)) { const dc = b - pa.capo; pa.sound = pa.sound.map(x => tr1(x, dc, true)); pa.scale = pa.scale.map(x => mod12(x + dc)); pa.pcs = new Set([...pa.pcs].map(x => mod12(x + dc))); pa.capo = b; pa.held = pa.good = 0; toast("Your guitar sounds like capo " + b + ". I follow that."); }
+    pa.ch = Object.entries(pa.got).reduce((n, [k, v]) => n + (pa.sound.some(w => chordMatch(k, w)) ? v : 0), 0);
+  }
+  const shape = tr1(d.name, -pa.capo, true), okc = pa.sound.some(w => chordMatch(d.name, w)); pa.heard = shape; if (okc && (pa.cf < 10 || pa.cf % 5)) pa.ch = Math.min(pa.cf, pa.ch + 1);
+  /* a chord outside the song in the first seconds can simply mean another capo: say so, and do not name a wrong chord */
+  if (okc) pa.sure = (pa.sure || 0) + 1; if (!okc && pa.cf < 40 && (pa.sure || 0) < 15) { pa.heard = "…"; if (g) { g.textContent = "Guitar: finding your capo. Play two or three chords of the song."; g.className = "dim"; } return; }
+  if (g) { g.textContent = okc ? "Guitar: I hear " + shape + "." : "Guitar: I hear " + shape + ". This chord is not in this song."; g.className = okc ? "good font-semibold" : "bad font-semibold"; }
+}
+/* one held note against the scale and the chord now. ok = in tune and in the scale (or in the chord you play). */
+function noteJudge(m, scale, chord) {
+  const n = Math.round(m), pc = mod12(n), off = m - n, inCh = chord ? chordPcs(chord).includes(pc) : false, has = p => scale.includes(mod12(p));
+  if (!inCh && !has(pc)) return { ok: false, t: "✗ " + NOTE[pc] + " is outside this scale. Nearest: " + [n - 1, n + 1].filter(has).map(x => NOTE[mod12(x)]).join(" or ") + "." };
+  if (Math.abs(off) > 0.25) return { ok: false, warn: true, t: NOTE[pc] + ", but " + Math.round(Math.abs(off) * 100) + "% of a step too " + (off > 0 ? "high" : "low") + "." };
+  return { ok: true, inCh, t: NOTE[pc] + (inCh ? " is in tune and fits the chord." : " is in tune and in the scale.") };
+}
+/* steady note of the last third of a second, or null. A string never moves in pitch, a voice always does a little. */
+function heldNote(w) { if (w.length < 8 || w.includes(null)) return null; const a = w.reduce((x, y) => x + y, 0) / w.length; if (Math.max(...w) - Math.min(...w) > 0.9) return null; return Math.sqrt(w.reduce((x, y) => x + (y - a) ** 2, 0) / w.length) < 0.03 ? null : coMed(w); }
 function paTick() {
-  if (analyser2) { analyser2.getFloatTimeDomainData(buf2); const d = detectChord(buf2, ac.sampleRate); if (d) { pa.cf++; pa.heard = d.name; const okc = pa.sound.some(w => chordMatch(d.name, w)); if (okc) pa.ch++; const g = el("paChordHear"); if (g) { g.textContent = okc ? "Guitar: ✓ Right. " + d.name + " is a chord of this song." : "Guitar: ✗ I hear " + d.name + ". Not a chord of this song."; g.className = okc ? "good font-semibold" : "bad font-semibold"; } } }
+  if (analyser2) paChord();
   const box = el("paSheet"); if (box) { box.scrollTop += pa_speed * 0.5; pa.pos.push([(Date.now() - pa.t0) / 1000, (box.scrollTop + box.clientHeight * 0.4) / box.scrollHeight]); }
   const b = el("paLive"); if (!b) return;
-  const fr = pa.frames, inKey = fr.length ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null;
+  const inKey = pa.held >= 25 ? Math.round(pa.good / pa.held * 100) : null;
   b.innerHTML = `<span><span class="dim text-xs">TIME</span><br><b class="text-xl">${fmt(Math.floor((Date.now() - pa.t0) / 1000))}</b></span><span><span class="dim text-xs">CHORD I HEAR</span><br><b class="text-xl">${esc(pa.heard)}</b></span>
-    <span><span class="dim text-xs">RIGHT CHORDS</span><br><b class="text-xl ${pa.cf < 10 ? "" : pa.ch / pa.cf >= 0.7 ? "good" : "warn"}">${pa.cf < 10 ? "–" : Math.round(pa.ch / pa.cf * 100) + "%"}</b></span>
-    <span><span class="dim text-xs">RIGHT NOTES</span><br><b class="text-xl ${inKey === null ? "" : inKey >= 80 ? "good" : "warn"}">${inKey === null ? "–" : inKey + "%"}</b></span>`;
+    <span><span class="dim text-xs">CHORDS OF THIS SONG</span><br><b class="text-xl ${pa.cf < 10 ? "" : pa.ch / pa.cf >= 0.7 ? "good" : "warn"}">${pa.cf < 10 ? "–" : Math.round(pa.ch / pa.cf * 100) + "%"}</b></span>
+    <span><span class="dim text-xs">IN TUNE AND IN SCALE</span><br><b class="text-xl ${inKey === null ? "" : inKey >= 80 ? "good" : "warn"}">${inKey === null ? "–" : inKey + "%"}</b></span>`;
 }
 listeners.add(m => {
-  if (!pa) return; pa.tr.push([(Date.now() - pa.t0) / 1000, m]); pa.nt++; if (m !== null) pa.nh++; const h = el("paHear"); if (m === null) { if (h) { h.textContent = "Voice: I cannot hear you."; h.className = "dim"; } return; }
-  pa.frames.push(m); if (!h) return; const r = Math.round(m), pc = ((r % 12) + 12) % 12, off = m - r;
-  if (pa.pcs.has(pc)) { const fine = Math.abs(off) <= 0.3; h.textContent = fine ? "Voice: ✓ Right. " + midiName(r) + " fits this song." : "Voice: " + midiName(r) + " fits, but slightly " + (off > 0 ? "too high." : "too low."); h.className = fine ? "good font-semibold" : "warn font-semibold"; }
-  else { const up = pa.pcs.has((pc + 1) % 12), dn = pa.pcs.has((pc + 11) % 12); h.textContent = "Voice: ✗ " + midiName(r) + " is not in this song. " + (up && !dn ? "You are too low: go up to " + midiName(r + 1) + "." : dn && !up ? "You are too high: go down to " + midiName(r - 1) + "." : "Right notes near you: " + midiName(r - 1) + " or " + midiName(r + 1) + "."); h.className = "bad font-semibold"; }
+  if (!pa) return; pa.tr.push([(Date.now() - pa.t0) / 1000, m]); pa.nt++; if (m !== null) { pa.nh++; pa.frames.push(m); }
+  pa.win.push(m); if (pa.win.length > 8) pa.win.shift(); const h = el("paHear"), n = heldNote(pa.win);
+  if (n === null || !pa.scale.length) { if (h && (pa.quiet = (pa.quiet || 0) + 1) > 20) { h.textContent = pa.scale.length ? "Voice: no held note heard." : "Voice: pick Home chord first, then I can check notes."; h.className = "dim"; } return; }
+  pa.quiet = 0; const j = noteJudge(n, pa.scale, pa.now); pa.held++; if (j.ok) pa.good++;
+  if (h) { h.textContent = "Voice: " + j.t; h.className = j.ok ? "good font-semibold" : j.warn ? "warn font-semibold" : "bad font-semibold"; }
 });
 function paStop() {
   clearInterval(pa.t); const s = cur(), sec = Math.round((Date.now() - pa.t0) / 1000), fr = pa.frames;
-  const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: fr.length >= 50 ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null, heard: pa.nt >= 50 ? Math.round(pa.nh / pa.nt * 100) : null };
+  const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: pa.held >= 25 ? Math.round(pa.good / pa.held * 100) : null, v: 2, heard: pa.nt >= 50 ? Math.round(pa.nh / pa.nt * 100) : null };
   const fx = sec >= 30 && fr.length >= 50 && pa.pcs.size ? coFind(pa.tr, coSongRef(pa.tr, pa.pcs), 0, true).slice(0, 4).map(f => { const q = pa.pos.find(x => x[0] >= f.a); return Object.assign(f, { song: s.id, pos: q ? Math.round(q[1] * 1000) / 1000 : null }); }) : [];
+  if (pa.capo !== pa.cap0) { s.sa = mod12(songKey(s, onPage(s)).sa + pa.capo - pa.cap0); s.saMsg = "Your guitar sounded like capo " + pa.capo + ", so this song is now set to capo " + pa.capo + "."; s.mod = Date.now(); }
   const rec = pa.rec, chunks = pa.chunks; pa = null; paLast = { id: s.id, res, url: null };
   if (rec) { rec.onstop = async () => { const b = new Blob(chunks, { type: rec.mimeType }); paLast.url = URL.createObjectURL(b); if (sec >= 30) recPut(res.k, b); render(); if (sec >= 30) { const r = await strumAnalyse(b); if (r) { res.strum = r.steady; res.bpm = r.bpm; res.bpmFrom = r.from; res.bpmTo = r.to; save(); } if (resCard && resCard.title === "Recording · " + esc(s.title)) { resCard.note = strumWords(r) + " " + resCard.note; render(); } } }; rec.stop(); }
   if (sec >= 30) { s.plays = s.plays || []; s.plays.push(res); save(); }
@@ -1493,7 +1572,7 @@ function render() {
   coNowPaint();
   svAfterRender();
   if (drone && drone.song && (view !== "song" || openSong !== drone.song)) droneToggle();
-  if (piano && (view !== "song" || openSong !== piano.song)) pianoStop();
+  if (piano && (view !== "song" || openSong !== piano.song)) pianoStop(); if (nt && (view !== "song" || openSong !== nt.id)) ntStop(); ntPaint();
   drillPaint(); if (cc) ccPaint(); if (pa) paTick(); if (view === "riyaz") rzPaint();
 }
 const leave = () => { resCard = null; clearTimeout(coNextT); coHush(); coRunIds = []; svClose(); if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
@@ -1733,12 +1812,12 @@ function vSong() {
     ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="row mt-3">${only ? "" : hasPh ? tabs : L.trim() ? phAddBtn("Add lyrics photo") : `<span class="warn">${ME ? "No lyrics page for this song yet." : "Sign in with Google to get your lyrics pages here."}</span>${phAddBtn("Add lyrics photo")}${phLoadBtn()}`}</div>
     ${showPh ? phView() : only ? '<div class="dim mt-3">Opening your photo…</div>' : `<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, c ? c.tr : 0, s.simple !== false)}</div>`}</div>`) + `
   ${lp ? `<div class="card"><h2>Your recording · ${fmt(lp.res.sec)}</h2>
-    <div class="row"><div><div class="dim text-xs">GUITAR: RIGHT CHORDS</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
-      <div><div class="dim text-xs">VOICE AND GUITAR: RIGHT NOTES</div><div class="text-2xl font-bold">${pct(lp.res.key, 80)}${prev ? diff(lp.res.key, prev.key) : ""}</div></div></div>
-    <div class="mt-2">${lp.res.sec < 30 ? "Under 30 seconds: not counted." : lp.res.chord !== null && lp.res.chord < 70 ? "Fix first: chords. Some were wrong or late. Play slower." : lp.res.key !== null && lp.res.key < 80 ? "Fix first: some notes were wrong. Sing with tanpura on." : "Good one. Now listen to it for lost words."}</div>
+    <div class="row"><div><div class="dim text-xs">GUITAR: CHORDS OF THIS SONG</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
+      <div><div class="dim text-xs">VOICE: IN TUNE AND IN SCALE</div><div class="text-2xl font-bold">${pct(lp.res.key, 80)}${prev ? diff(lp.res.key, prev.key) : ""}</div></div></div>
+    <div class="mt-2">${lp.res.sec < 30 ? "Under 30 seconds: not counted." : lp.res.chord !== null && lp.res.chord < 70 ? "Fix first: chords. Some were wrong or late. Play slower." : lp.res.key !== null && lp.res.key < 80 ? "Fix first: some notes were off tune or outside the scale. Do Test my notes with piano." : "Good one. Now listen to it for lost words."}</div>
     ${lp.url ? `<audio controls src="${lp.url}" class="w-full mt-2"></audio>` : ""}
     <div class="row mt-2"><span class="dim text-[13px]">Listen, then mark it:</span><button class="btn sm primary" onclick="run_(true)">Clean, no stops</button><button class="btn sm" onclick="run_(false)">Had mistakes</button></div>
-    <div class="dim text-xs mt-1.5">These numbers are a rough guide. Trust your ears when you listen.</div></div>` : ""}
+    <div class="dim text-xs mt-1.5">Tool checks tuning and scale. It does not know the tune of this song, so it cannot say if the tune is right.</div></div>` : ""}
   ${plays.length ? `<div class="card"><h2>This song, day by day</h2><table><tr class="dim text-[13px]"><td>Date</td><td>Length</td><td>Right chords</td><td>Right notes</td><td>Marked</td><td></td></tr>
     ${plays.slice(-10).reverse().map(p => `<tr><td>${p.d}</td><td>${fmt(p.sec)}</td><td>${pct(p.chord, 70)}</td><td>${pct(p.key, 80)}</td><td>${p.clean === true ? '<span class="good">clean</span>' : p.clean === false ? "mistakes" : "–"}</td><td>${p.k ? `<button class="btn sm" onclick="recPlay('${p.k}')">▶ Play</button>` : ""}</td></tr>`).join("")}</table><audio id="recAudio" controls class="w-full mt-2 hidden"></audio>
     <div class="dim text-[13px] mt-2">Ready for stage when: you know words by heart and 3 recordings in a row are clean. Now: ${cleanStreak(s)} clean in a row.</div></div>` : ""}
