@@ -153,7 +153,7 @@ function coSongRef(frames, pcs) { const by = {}; frames.forEach(([t, m]) => { if
 /* chart: thick bars = right notes, line = your voice. Green = right, red = wrong */
 function coChart(o) {
   const W = 640, H = o.h || 170, L = 8, B = 20, T = Math.max(0.5, o.T), vals = [...o.bars.map(b => b.m), ...o.u.filter(p => p[1] !== null).map(p => p[1])]; if (!vals.length) return "";
-  const bm = o.bars.map(b => b.m), lo = Math.max(Math.min(...vals), Math.min(...bm) - 4) - 1.3, hi = Math.min(Math.max(...vals), Math.max(...bm) + 4) + 1.6, x = t => L + t / T * (W - 2 * L), y = m => 6 + (hi - Math.max(lo, Math.min(hi, m))) / (hi - lo) * (H - B - 6);
+  const bm = o.bars.length ? o.bars.map(b => b.m) : vals, lo = Math.max(Math.min(...vals), Math.min(...bm) - 4) - 1.3, hi = Math.min(Math.max(...vals), Math.max(...bm) + 4) + 1.6, x = t => L + t / T * (W - 2 * L), y = m => 6 + (hi - Math.max(lo, Math.min(hi, m))) / (hi - lo) * (H - B - 6);
   let s = `<svg viewBox="0 0 ${W} ${H}" class="w-full block rounded-lg bg-pit" role="img" aria-label="Right notes and your voice">`;
   o.bars.forEach(b => { const h = Math.max(6, y(b.m - 0.35) - y(b.m + 0.35)), w = Math.max(3, x(b.e) - x(b.s) - 2); s += `<rect x="${x(b.s).toFixed(1)}" y="${(y(b.m) - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" style="fill:rgb(var(--c-accent) / .28)"/>`; if (b.lab && w > 14) s += `<text x="${(x(b.s) + w / 2).toFixed(1)}" y="${(y(b.m) - h / 2 - 4).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" style="fill:rgb(var(--c-ink))">${b.lab}</text>`; });
   let d = "", c = null, pv = null; const put = () => { if (d) s += `<path d="${d}" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--${c})"/>`; d = ""; };

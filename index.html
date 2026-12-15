@@ -132,7 +132,7 @@ html.dark{--c-stage:18 18 20;--c-panel:27 27 31;--c-panel2:38 38 44;--c-line:52 
     <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples. Voice pitch: SwiftF0 by Lars Nieradzik (MIT).</div>
   </aside>
 </div>
-<script src="coach.js?v=30"></script>
+<script src="coach.js?v=31"></script>
 <script>
 "use strict";
 /* ---------- data ---------- */
@@ -204,7 +204,7 @@ function fresh() {
 }
 async function load() {
   try { const r = await fetch("api/state"); if (r.ok) { hasServer = true; const j = await r.json(); if (j && j.songs) S = j; } } catch (e) {}
-  if (!S) { try { S = JSON.parse(localStorage.getItem("gigcoach")); } catch (e) {} }
+  try { const o = JSON.parse(localStorage.getItem("gigcoach")); if (!S) S = o; else if (o && o.songs && (o.mod || 0) > (S.mod || 0)) S = mergeState(S, o); } catch (e) {} /* closing the tab saves here first */
   if (!S || !S.songs) S = fresh();
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
@@ -235,6 +235,7 @@ function mergeState(a, b) {
   out.ref = {}; new Set([...Object.keys(a.ref || {}), ...Object.keys(b.ref || {})]).forEach(id => { const x = (a.ref || {})[id], y = (b.ref || {})[id]; out.ref[id] = !x ? y : !y ? x : { n: x.n.map((v, k) => v !== null && v !== undefined ? v : (y.n[k] !== undefined ? y.n[k] : null)) }; });
   { const gone = new Set([...(a.reelsGone || []), ...(b.reelsGone || [])]); out.reelsGone = [...gone]; out.reels = uniqBy(a.reels || [], b.reels || [], x => x.id).filter(x => !gone.has(x.id)).map(x => { const p = (a.reels || []).find(q => q.id === x.id), q = (b.reels || []).find(r => r.id === x.id); if (!p || !q) return JSON.parse(JSON.stringify(p || q)); const r = JSON.parse(JSON.stringify((p.mod || 0) >= (q.mod || 0) ? p : q)); r.plays = uniqBy(p.plays || [], q.plays || [], z => z.k); return r; }); }
   out.sref = {}; new Set([...Object.keys(a.sref || {}), ...Object.keys(b.sref || {})]).forEach(id => { const x = (a.sref || {})[id], y = (b.sref || {})[id]; if (!x || !y) { out.sref[id] = x || y; return; } const f = (u, v) => (u || []).map((q, k) => q !== null && q !== undefined ? q : ((v || [])[k] !== undefined ? v[k] : null)); out.sref[id] = { dur: x.dur || y.dur, n: f(x.n, y.n), c: f(x.c, y.c) }; });
+  if (a.lsAt || b.lsAt) { out.lsAt = { ...(a.lsAt || {}) }; Object.entries(b.lsAt || {}).forEach(([k, p]) => { if (!out.lsAt[k] || p.at > out.lsAt[k].at) out.lsAt[k] = p; }); }
   if (a.fix || b.fix) out.fix = [...new Set([...(a.fix || []), ...(b.fix || [])].map(f => f.id))].map(id => { const p = (a.fix || []).find(f => f.id === id), q = (b.fix || []).find(f => f.id === id); return !p ? q : !q ? p : (p.fixed || 0) > (q.fixed || 0) || (p.fixed === q.fixed && p.tries >= q.tries) ? p : q; }).sort((x, y) => x.at - y.at).slice(-80);
   out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
 }
@@ -362,7 +363,7 @@ async function npDetect(raw, sr) {
   for (let i = 0; i < n; i++) { const q = off + i * step, k = Math.floor(q), f = q - k; x[i] = raw[k] * (1 - f) + (k + 1 < raw.length ? raw[k + 1] : raw[k]) * f; e += x[i] * x[i]; }
   const rms = Math.sqrt(e / n); if (rms < 1e-5) return null;
   let now = 0; for (let i = n - 1280; i < n; i++) now += x[i] * x[i]; now = Math.sqrt(now / 1280);
-  const loud = NP.mode === "gate" ? npLoud(x) : 0, g = Math.min(2000, 0.1 / rms); for (let i = 0; i < n; i++) x[i] *= g;
+  const loud = NP.mode === "gate" ? npLoud(x) : 0, g = Math.min(2000, 0.1 / rms); for (let i = 0; i < n; i++) x[i] = x[i] * g + (Math.random() - 0.5) * 0.001; /* a pinch of noise, 50 dB below: the model misses a very clean hum without it */
   if (NP.mode === "gate" && npGate(loud)) return null;
   const f32 = v => new ort.Tensor("float32", Float32Array.of(v), []);
   const o = await NP.sess.run({ audio: new ort.Tensor("float32", x, [1, n]), fmin: f32(70), fmax: f32(700) });
@@ -1325,7 +1326,7 @@ function vToday() {
   const next = BLOCKS.find(b => !blockDone(d, b[0]));
   const act = {
     check: () => `<button class="btn primary" onclick="vcStart()">${vc ? "■ Stop" : ck ? "Record again" : "● Record 1 minute"}</button>${vc ? `<b id="vcClock">60 s left</b><span id="vcHear" class="dim">Sing now: Sa Re Ga Ma Pa, slowly. Or one line of a song.</span>` : micErr ? `<span class="bad">Microphone is blocked. Click the lock icon left of the web address, set Microphone to Allow, reload page.</span>` : ck ? `<span>Today: <b class="${ck.inTune >= 70 ? "good" : "warn"}">${ck.inTune}</b>/100</span>${vcUrl ? `<audio controls src="${vcUrl}" class="h-9"></audio>` : ""}` : `<span class="dim text-[13px]">You sing for 1 minute. Tool checks how many notes are exactly right and gives a score out of 100. Tanpura starts by itself. Use headphones.</span>`}`,
-    voice: () => `<button class="btn primary" onclick="go('lesson')">Open 40-minute lesson</button><span class="dim text-[13px]">3 Jacobs Vocal Academy videos play here. Clock and score run by themselves.</span>`,
+    voice: () => `<button class="btn primary" onclick="go('lesson')">${(() => { LESSONS = LSETS[lsSetKey()].list; const i = lsIdx(), p = lsPlace(LESSONS[i][0]); return p ? `Continue video ${i + 1} from ${fmt(p.t)}` : "Open voice lesson"; })()}</button><span class="dim text-[13px]">3 Jacobs Vocal Academy videos play here. Clock and score run by themselves.</span>`,
     riyaz: () => `<button class="btn primary" onclick="go('riyaz')">Open Riyaz</button><span class="dim text-[13px]">Clock runs by itself while you practise there.</span>`,
     guitar: () => tbtn("guitar", "guitar"),
     songs: () => `${nosheet ? `<span class="warn">No song has a sheet yet. Open one and paste it.</span>` : ""}${songs.map(q => `<button class="btn" onclick="open_('${q.id}')">${esc(q.title)}${q.sheet.trim() ? "" : ' <span class="pill">no sheet</span>'}</button>`).join("")}<button class="btn sm" onclick="go('setlist')">All songs</button>`,
@@ -1725,8 +1726,30 @@ window.capToggle = async () => {
   lsPaint();
 };
 const lsDone = i => (S.lessons || []).filter(x => x.d === today() && x.v === LESSONS[i][0]).pop();
-const lsIdx = () => { if (lsPick !== null) return lsPick; const i = LESSONS.findIndex((_, k) => !lsDone(k)); return i < 0 ? 0 : i; };
-function lsCommit() { if (!ls || !ls.t0) return; refSave(); const e = Math.round((Date.now() - ls.t0) / 1000); ls.t0 = null; ls.sec += e; const d = today(), x = S.days[d] = S.days[d] || {}; x.t = x.t || {}; x.t.voice = (x.t.voice || 0) + e; save(); }
+/* ---- continue where you stopped ----
+   S.lsAt = place in each video, goes to all your devices. "gigcoach-lesson" = today's full unfinished session, only in this browser. */
+const lsPlace = id => { const p = (S.lsAt || {})[id]; return p && p.d === today() && p.t >= 5 ? p : null; };
+function lsKeep(full) {
+  if (!ls || ls.learn) return; const L = LESSONS[ls.i], t = lsTime(); if (t === null || t > L[2] - 3) return;
+  const sec = ls.sec + (ls.t0 ? Math.round((Date.now() - ls.t0) / 1000) : 0), p = { t: Math.floor(t), d: today(), at: Date.now(), sec }; S.lsAt = S.lsAt || {}; S.lsAt[L[0]] = p;
+  if (!full) return; const { i, frames, cap, t0, tr, vol, volWas, volAt, ...o } = ls;
+  try { localStorage.setItem("gigcoach-lesson", JSON.stringify({ ...o, v: L[0], d: p.d, t: p.t, sec, tr: tr.map(([q, m]) => [Math.round(q * 100) / 100, m === null ? null : Math.round(m * 100) / 100]) })); } catch (e) {}
+}
+function lsForget(id, fin) { S.lsAt = S.lsAt || {}; S.lsAt[id] = { t: 0, d: today(), at: Date.now(), sec: 0, fin: fin ? 1 : 0 }; localStorage.removeItem("gigcoach-lesson"); }
+const lsNew = i => ({ i, frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, tr: [], auto: 0 });
+/* a new session for video i, or the unfinished one from today */
+function lsLoad(i) {
+  const id = LESSONS[i][0], p = lsPlace(id), n = lsNew(i); if (!p) return n;
+  try { const o = JSON.parse(localStorage.getItem("gigcoach-lesson")); if (o && o.v === id && o.d === p.d && Math.abs(o.t - p.t) < 30) { const { v, d, t, ...k } = o; return Object.assign(n, k, { frames: o.tr.map(x => x[1]) }); } } catch (e) {}
+  n.sec = p.sec || 0; return n;
+}
+window.lsRestart = () => { if (!ls) return; const i = ls.i; ls.t0 && lsCommit(); lsForget(LESSONS[i][0]); save(); ls = null; lsPlayer = null; lsPick = i; lsAuto = true; render(); };
+setInterval(() => { if (ls && ls.t0) { lsKeep(true); } }, 5000);
+addEventListener("pagehide", () => { if (ls && ls.t0) lsCommit(); });
+const lsIdx = () => { if (lsPick !== null) return lsPick; /* last video of today: that one if unfinished, else the next one */
+  { let b = -1, bp = null; LESSONS.forEach((L, k) => { const p = (S.lsAt || {})[L[0]]; if (p && p.d === today() && (!bp || p.at > bp.at)) { b = k; bp = p; } }); if (bp && !bp.fin) return b; if (bp) { const n = LESSONS.findIndex((_, k) => k > b && !lsDone(k)); if (n >= 0) return n; } }
+  const i = LESSONS.findIndex((_, k) => !lsDone(k)); return i < 0 ? 0 : i; };
+function lsCommit() { if (!ls || !ls.t0) return; lsKeep(true); refSave(); const e = Math.round((Date.now() - ls.t0) / 1000); ls.t0 = null; ls.sec += e; const d = today(), x = S.days[d] = S.days[d] || {}; x.t = x.t || {}; x.t.voice = (x.t.voice || 0) + e; save(); }
 function lsState(st) {
   if (!ls) return;
   if (ls.learn) { if (st === 1 && lsPlayer.getPlaybackRate && lsPlayer.getPlaybackRate() !== 2) lsPlayer.setPlaybackRate(2); if (st === 0) learnNext(); lsPaint(); return; }
@@ -1745,7 +1768,7 @@ function lsPaint() {
 }
 window.lsToggle = async () => { if (!lsPlayer || !lsPlayer.playVideo) { toast("Video is still loading. Or press play on video itself."); return; } if (ls && ls.t0) { lsPlayer.pauseVideo(); return; } if (!micOn) await micToggle(); lsPlayer.playVideo(); lsPaint(); };
 window.lsFinish = ended => {
-  if (!ls) return; lsCommit(); const L = LESSONS[ls.i], rf = refOf(L[0]), due = rf ? ls.tr.filter(x => rf.n[Math.floor(x[0] / STEP)]).length : 0, fair = due > 0 && ls.tot >= 50 && ls.tot >= due * 0.2, rv = fair && ls.sec >= 60 ? coReview("voice", L[1], L[0], ls.tr, rf.n, 0) : null; if (rv && rv.sc.tot >= 50) Object.assign(ls, rv.sc); if (rv) coRunIds.push(...rv.ids); const st = !rf && ls.stN >= 50 ? Math.round((ls.stOk || 0) / ls.stN * 100) : null, heardS = ls.frames.length ? Math.round(ls.sec * ls.frames.filter(x => x !== null).length / ls.frames.length) : 0, match = fair, acc = match ? Math.round(ls.ok / ls.tot * 100) : null, sec = ls.sec, hi = ls.hi, lo = ls.lo, tot = ls.tot;
+  if (!ls) return; lsCommit(); lsForget(LESSONS[ls.i][0], ended || ls.sec >= 60); save(); const L = LESSONS[ls.i], rf = refOf(L[0]), due = rf ? ls.tr.filter(x => rf.n[Math.floor(x[0] / STEP)]).length : 0, fair = due > 0 && ls.tot >= 50 && ls.tot >= due * 0.2, rv = fair && ls.sec >= 60 ? coReview("voice", L[1], L[0], ls.tr, rf.n, 0) : null; if (rv && rv.sc.tot >= 50) Object.assign(ls, rv.sc); if (rv) coRunIds.push(...rv.ids); const st = !rf && ls.stN >= 50 ? Math.round((ls.stOk || 0) / ls.stN * 100) : null, heardS = ls.frames.length ? Math.round(ls.sec * ls.frames.filter(x => x !== null).length / ls.frames.length) : 0, match = fair, acc = match ? Math.round(ls.ok / ls.tot * 100) : null, sec = ls.sec, hi = ls.hi, lo = ls.lo, tot = ls.tot;
   if (sec < 60) { const nx = ls.i + 1; if (ended && nx < LESSONS.length) { ls = null; lsPlayer = null; lsPick = nx; lsAuto = true; render(); toast("Next video playing."); } else toast("Less than 1 minute done. Not saved."); return; }
   S.lessons = S.lessons || []; S.lessons.push({ d: today(), v: L[0], sec, acc, m: match ? 1 : 0, ...(st === null ? {} : { st }), map: lsMapArr(ls.seg, L[2]) }); save();
   const nx = ls.i + 1; ls = null; lsPlayer = null; lsPick = null;
@@ -1770,8 +1793,8 @@ function learnNext() {
 }
 window.lsGo = i => { if (ls) lsCommit(); ls = null; lsPlayer = null; lsPick = i; lsAuto = true; render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
 function lsMount() {
-  const i = lsIdx(), id = LESSONS[i][0]; ls = ls && ls.i === i ? ls : { i, frames: [], t0: null, sec: 0, n: 0, cap: {}, ok: 0, tot: 0, hi: 0, lo: 0, seg: {}, tr: [], auto: 0 };
-  const make = () => { if (view !== "lesson" || !el("ytBox")) return; lsPlayer = new YT.Player("ytBox", { videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, autoplay: lsAuto ? 1 : 0 }, events: { onStateChange: e => lsState(e.data), onReady: e => { if (lsAuto) { lsAuto = false; e.target.playVideo(); } } } }); };
+  const i = lsIdx(), id = LESSONS[i][0]; ls = ls && ls.i === i ? ls : lsLoad(i); const pl = lsPlace(id), from = pl ? Math.max(0, pl.t - 2) : 0;
+  const make = () => { if (view !== "lesson" || !el("ytBox")) return; lsPlayer = new YT.Player("ytBox", { videoId: id, width: "100%", height: "100%", playerVars: { rel: 0, playsinline: 1, start: from, autoplay: lsAuto ? 1 : 0 }, events: { onStateChange: e => lsState(e.data), onReady: e => { if (lsAuto) { lsAuto = false; e.target.playVideo(); } } } }); };
   if (window.YT && YT.Player) make(); else { window.onYouTubeIframeAPIReady = make; if (!el("ytApi")) { const sc = document.createElement("script"); sc.id = "ytApi"; sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); } }
   lsPaint();
 }
@@ -1803,6 +1826,7 @@ function vLesson() {
     <div class="row mb-2">${Object.keys(LSETS).map(k => `<button class="btn sm ${k === lsSetKey() ? "primary" : ""}" onclick="lsSetPick('${k}')">${LSETS[k].name} · ${Math.round(LSETS[k].list.reduce((a, x) => a + x[2], 0) / 60)} min</button>`).join("")}</div><div class="dim text-[13px] mb-3">Same ${LESSONS.length} videos, in this order. Do all ${LESSONS.length}. Sing along; tool listens and scores you.</div>${clockBox("voice")}</div>
   <div class="card"><div class="row justify-between"><b>Video ${i + 1} of ${LESSONS.length}: ${esc(L[1])}</b><span class="dim text-[13px]">${fmt(L[2])}</span></div><div class="dim text-[13px] mb-2">Why this one: ${L[3]}</div>
     <div class="w-full aspect-video rounded-lg overflow-hidden bg-panel2"><div id="ytBox"></div></div>
+    ${lsPlace(L[0]) ? `<div class="row mt-2 text-[13px]"><span>Continues from <b>${fmt(lsPlace(L[0]).t)}</b>, where you stopped.</span><button class="btn sm" onclick="lsRestart()">Start from beginning</button></div>` : ""}
     <div id="coNow" class="mt-3"></div>
     <div class="row mt-3"><button class="btn primary" id="lsBtn" onclick="lsToggle()">▶ Microphone on and play</button><button class="btn" onclick="lsFinish()">Finish and get score</button>
       <div class="ml-auto text-right"><div class="dim text-xs">${refOf(L[0]) ? "ACCURACY IN THIS VIDEO" : "STEADY NOTES IN THIS VIDEO"}</div><div id="lsAcc" class="text-2xl font-bold dim">–</div></div></div>
@@ -1814,7 +1838,7 @@ function vLesson() {
       <div id="capState" class="text-[13px] mt-1"></div>
       <div class="dim text-xs mt-1">Tool has not heard these videos before. Do this once, in Chrome on computer, at start of your lesson: press button, choose "This tab", switch on "Also share tab audio". Tool then learns which note each video plays every half second while you practise, for all videos in a row, and remembers it. No extra time needed. After that it says right, too high or too low while you sing. Nothing is uploaded.</div></div>
     <div class="dim text-xs mt-2">Stop if throat hurts or voice strains on high notes. Skip notes above your comfortable range.</div></div>
-  <div class="card"><h2>Today's ${LESSONS.length} videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (lesA(dn) === null ? (dn.st === undefined ? "done" : `steady <b class="${accCls(dn.st)}">${dn.st}%</b>`) : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}</span>${dn && (dn.m || dn.st !== undefined) && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
+  <div class="card"><h2>Today's ${LESSONS.length} videos</h2>${LESSONS.map((x, k) => { const dn = lsDone(k); return `<div class="row py-2 border-b border-line last:border-0 cursor-pointer" onclick="lsGo(${k})"><span class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold flex-none ${dn ? "bg-good text-stage" : k === i ? "bg-accent text-onaccent" : "bg-panel2"}">${dn ? "✓" : k + 1}</span><div class="flex-1"><b>${esc(x[1])}</b><div class="dim text-[13px]">${fmt(x[2])} · ${x[3]}</div></div><span class="text-[13px]">${dn ? (lesA(dn) === null ? (dn.st === undefined ? "done" : `steady <b class="${accCls(dn.st)}">${dn.st}%</b>`) : `accuracy <b class="${accCls(dn.acc)}">${dn.acc}%</b>`) : ""}${lsPlace(x[0]) ? `${dn ? " · " : ""}stopped at <b>${fmt(lsPlace(x[0]).t)}</b>` : ""}</span>${lsPlace(x[0]) ? `<div class="basis-full sm:pl-10"><div class="h-1 rounded-full bg-panel2 overflow-hidden"><div class="h-full bg-bad" style="width:${Math.min(100, lsPlace(x[0]).t / x[2] * 100)}%"></div></div></div>` : ""}${dn && (dn.m || dn.st !== undefined) && dn.map ? `<div class="basis-full sm:pl-10">${mapHTML(dn.map, false)}</div>` : ""}</div>`; }).join("")}
     <div class="dim text-xs mt-2">${lsSetKey() === "mix" ? 'Unique mix: no exercise twice. Quiet warm up, belly breathing, exercises 1 to 14 from your Hum and AH playlists (odd numbers hummed, even on AH), then quiet singing. All Jacobs Vocal Academy. Notes come from titles only.' : lsSetKey() !== "daily" ? 'Videos: Jacobs Vocal Academy on YouTube, your playlist "' + LSETS[lsSetKey()].name + '", in playlist order. Notes under each video come from its title only.' : 'Videos: Jacobs Vocal Academy on YouTube, from their "Daily Vocal Workouts" playlist. Chosen from titles, descriptions and caption data to match your measured voice gaps.'} Claude cannot watch or hear videos, so tell it if one does not suit you.</div></div>`;
 }
 function improveList(d) {
