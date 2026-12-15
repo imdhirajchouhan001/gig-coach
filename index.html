@@ -208,7 +208,7 @@ async function load() {
   if (!S || !S.songs) S = fresh();
   S.level = S.level || 1; S.days = S.days || {}; S.guitar = S.guitar || []; S.requests = S.requests || []; S.tools = S.tools || {}; S.speakers = !!S.speakers; S.rz = Object.assign({ bpm: 80, taal: "Keherwa (8)", tabla: true, pat: "Straight", thaat: "Bilawal (all shuddha)", inst: "reed_organ", npb: 1, mode: "along", sa: 47, first: "Pa", custom: "Sa Re Ga Ma Pa Ma Ga Re", saved: [] }, S.rz || {}); S.songs.forEach(x => { if (x.sheet === undefined) x.sheet = [x.chords, x.lyrics].filter(t => t && t.trim()).join("\n"); }); S.gigs = S.gigs || [];
   SEED.forEach((s, i) => { if (!S.songs.some(x => x.title === s[0])) S.songs.push({ id: "s" + i, title: s[0], from: s[1], set: s[2], keyShift: null, sheet: "", notes: "", recalls: [], runs: [], takes: [], interval: 1, due: null }); });
-  volPaint(); render(); fbStart(); setTimeout(strumBackfill, 3000); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  await Promise.race([phKeys(), new Promise(r => setTimeout(r, 1500))]); volPaint(); render(); fbStart(); setTimeout(strumBackfill, 3000); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   try { const r = await fetch("refs.json"); if (r.ok) { BUILT = await r.json(); if (view === "lesson") lsPaint(); } } catch (e) {}
 }
 let saveT = null, hasServer = false;
@@ -1019,7 +1019,7 @@ window.paStart = async () => {
 let pa_speed = 4;
 function paTick() {
   if (analyser2) { analyser2.getFloatTimeDomainData(buf2); const d = detectChord(buf2, ac.sampleRate); if (d) { pa.cf++; pa.heard = d.name; const okc = pa.sound.some(w => chordMatch(d.name, w)); if (okc) pa.ch++; const g = el("paChordHear"); if (g) { g.textContent = okc ? "Guitar: ✓ Right. " + d.name + " is a chord of this song." : "Guitar: ✗ I hear " + d.name + ". Not a chord of this song."; g.className = okc ? "good font-semibold" : "bad font-semibold"; } } }
-  const box = el("paSheet"); if (box) { box.scrollTop += pa_speed * 0.5; pa.pos.push([(Date.now() - pa.t0) / 1000, (box.scrollTop + box.clientHeight * 0.4) / box.scrollHeight]); }
+  const box = el("paSheet"); if (box) { box.scrollTop += pa_speed * 0.5; pa.pos.push([(Date.now() - pa.t0) / 1000, (box.scrollTop + box.clientHeight * 0.4) / box.scrollHeight]); } const bp = el("paPhoto"); if (bp) bp.scrollTop += pa_speed * 0.5;
   const b = el("paLive"); if (!b) return;
   const fr = pa.frames, inKey = fr.length ? Math.round(fr.filter(m => pa.pcs.has(((Math.round(m) % 12) + 12) % 12)).length / fr.length * 100) : null;
   b.innerHTML = `<span><span class="dim text-xs">TIME</span><br><b class="text-xl">${fmt(Math.floor((Date.now() - pa.t0) / 1000))}</b></span><span><span class="dim text-xs">CHORD I HEAR</span><br><b class="text-xl">${esc(pa.heard)}</b></span>
@@ -1372,9 +1372,10 @@ function vSetlist() {
   return reelsCard() + `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[130px]" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
   <div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button><span class="dim text-[13px]">Requests set = hook and first verse only.</span><a class="btn" href="https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg" target="_blank">Spotify Top 50 India</a><span class="dim text-[13px]">Check monthly; add 2 new hits to Trending.</span></div>` + sets.map(set => `<div class="card"><h2>${set === "Requests" ? "Request bank (hook only)" : set + " set"} <span class="dim font-normal text-[13px]">${S.songs.filter(s => s.set === set && status(s) >= (set === "Requests" ? 2 : 3)).length} of ${S.songs.filter(s => s.set === set).length} ready${S.songs.filter(s => s.set === set && status(s) === 1).length ? " · " + S.songs.filter(s => s.set === set && status(s) === 1).length + " learning (shown first)" : ""}</span></h2><table><tr><th>Song</th><th>Key</th><th>Clean runs</th><th>Last tuning</th><th>Status</th></tr>${S.songs.filter(s => s.set === set && setMatch(s)).map((s, i) => [s, i]).sort((a, b) => (status(b[0]) > 0) - (status(a[0]) > 0) || a[1] - b[1]).map(([s]) => {
     const t = s.takes[s.takes.length - 1];
-    return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b>${(s.sheet || "").trim() ? ` <span class="pill s2">${lyr(s).trim() ? "lyrics added" : "chords added"}</span>` : ""}<br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
+    return `<tr class="click" onclick="open_('${s.id}')"><td><b>${esc(s.title)}</b>${(s.sheet || "").trim() ? ` <span class="pill s2">${lyr(s).trim() ? "lyrics added" : "chords added"}</span>` : ""}${PHK.has(s.id) ? ' <span class="pill s2">photo</span>' : ""}<br><span class="dim">${esc(s.from)}</span></td><td>${s.keyShift === null ? '<span class="dim">find</span>' : s.keyShift === 0 ? "original" : (s.keyShift > 0 ? "+" : "") + s.keyShift}</td><td>${s.runs.filter(r => r.clean).length}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`;
   }).join("")}</table></div>`).join("") +
-  `<div class="card"><h2>Add a song</h2><div class="row"><input id="nTitle" placeholder="Song title" class="flex-[2]"><input id="nFrom" placeholder="Film or artist" class="flex-[2]"><select id="nSet" class="flex-1">${sets.map(s => `<option>${s}</option>`).join("")}</select><button class="btn" onclick="addSong()">Add</button></div></div>`;
+  `<div class="card"><h2>Add a song</h2><div class="row"><input id="nTitle" placeholder="Song title" class="flex-[2]"><input id="nFrom" placeholder="Film or artist" class="flex-[2]"><select id="nSet" class="flex-1">${sets.map(s => `<option>${s}</option>`).join("")}</select><button class="btn" onclick="addSong()">Add</button></div></div>
+  <div class="card"><h2>Lyrics photos for many songs</h2><div class="dim text-[13px] mb-2">To see your photos on phone too: send photo files to phone, open this page there, load them. Photos stay on this device only.</div><label class="btn cursor-pointer">Load photo files<input id="phPackIn" type="file" accept=".json,application/json" multiple class="hidden" onchange="phPack(this)"></label></div>`;
 }
 window.addSong = () => {
   const t = el("nTitle").value.trim(); if (!t) return;
@@ -1382,13 +1383,42 @@ window.addSong = () => {
   save(); render(); toast("Added: " + t);
 };
 let moreOpen = false;
+/* ---------- user's own lyrics photos: kept only on this device (IndexedDB "rec", key "ph:" + song id), never synced or uploaded ---------- */
+let PH = { id: null, p: [], u: [] }, phTab = "photo", PHK = new Set();
+const phKeys = async () => { try { const db = await idb(); PHK = new Set(await new Promise((res, rej) => { const q = db.transaction("rec").objectStore("rec").getAllKeys(); q.onsuccess = () => res(q.result.filter(k => String(k).startsWith("ph:")).map(k => k.slice(3))); q.onerror = rej; })); } catch (e) {} };
+const phPut = async (id, arr) => { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction("rec", "readwrite"), o = t.objectStore("rec"); if (arr.length) o.put(arr, "ph:" + id); else o.delete("ph:" + id); t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error); }); if (arr.length) PHK.add(id); else PHK.delete(id); };
+const phShow = () => { if (view === "song") render(); };
+async function phLoad(id) { PH.u.forEach(u => URL.revokeObjectURL(u)); PH = { id, p: [], u: [] }; const p = await recGet("ph:" + id); if (PH.id !== id || !p) return; PH.p = p; PH.u = p.map(x => URL.createObjectURL(x.b)); if (openSong === id) phShow(); }
+/* shrink, and turn by 90 degrees if asked */
+async function phMake(blob, turn) { const im = await createImageBitmap(blob, { imageOrientation: "from-image" }), k = Math.min(1, 1700 / Math.max(im.width, im.height)), w = Math.round(im.width * k), h = Math.round(im.height * k), c = document.createElement("canvas"), g = c.getContext("2d"); c.width = turn ? h : w; c.height = turn ? w : h; if (turn) { g.translate(h, 0); g.rotate(Math.PI / 2); } g.drawImage(im, 0, 0, w, h); return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error("photo")), "image/jpeg", 0.75)); }
+window.phAdd = async inp => {
+  const id = openSong, files = [...inp.files], arr = (await recGet("ph:" + id)) || []; inp.value = ""; let bad = 0;
+  for (const f of files) { try { arr.push({ b: await phMake(f), n: f.name }); } catch (e) { bad++; } }
+  try { if (files.length > bad) await phPut(id, arr); } catch (e) { toast("Photo not saved. Device storage may be full."); return; }
+  phTab = "photo"; await phLoad(id); toast(bad ? bad + " photo could not be opened. Use JPG or PNG." : "Photo saved on this device");
+};
+window.phTurn = async i => { const id = PH.id, p = PH.p.slice(); try { p[i] = { ...p[i], b: await phMake(p[i].b, true) }; await phPut(id, p); await phLoad(id); } catch (e) { toast("Could not turn photo"); } };
+window.phDel = async i => { if (!confirm("Remove this photo from this song?")) return; const id = PH.id, p = PH.p.filter((_, k) => k !== i); await phPut(id, p); await phLoad(id); phShow(); };
+window.phBig = i => { const d = document.createElement("div"); d.className = "fixed inset-0 z-50 bg-stage overflow-auto"; d.innerHTML = `<div class="sticky top-0 left-0 flex justify-between p-2 bg-stage"><span class="dim text-[13px] self-center">Tap photo to make it bigger or smaller.</span><button class="btn primary">Close</button></div><img src="${PH.u[i]}" alt="Your lyrics photo" class="block mx-auto w-full max-w-[1100px]">`; const im = d.querySelector("img"), out = () => { d.remove(); document.removeEventListener("keydown", key); }, key = e => { if (e.key === "Escape") out(); }; im.onclick = () => { const b = im.style.width === ""; im.style.width = b ? "200%" : ""; im.style.maxWidth = b ? "none" : ""; }; d.querySelector("button").onclick = out; document.addEventListener("keydown", key); document.body.append(d); };
+/* one file with photos for many songs: matched by song name */
+window.phPack = async inp => {
+  const files = [...inp.files]; inp.value = ""; let n = 0, had = 0, miss = [];
+  for (const f of files) { let j = null; try { j = JSON.parse(await f.text()); } catch (e) {} if (!j || !j.gigPhotos) { toast("This is not a photo file"); continue; }
+    for (const it of j.gigPhotos) { const s = S.songs.find(x => norm(x.title) === norm(it.title)); if (!s) { miss.push(it.title); continue; } const arr = (await recGet("ph:" + s.id)) || []; if (arr.some(x => x.n === it.n)) { had++; continue; } try { arr.push({ b: await (await fetch(it.img)).blob(), n: it.n }); await phPut(s.id, arr); n++; } catch (e) { miss.push(it.title); } } }
+  PH.id = null; render(); toast(n + " photos added" + (had ? ", " + had + " were already there" : "") + (miss.length ? ". No song found for: " + miss.join(", ") : "")); return { n, had, miss };
+};
+const phAddBtn = t => `<label class="btn sm cursor-pointer">${t}<input type="file" accept="image/*" multiple class="hidden" onchange="phAdd(this)"></label>`;
+const phView = () => `<div id="paPhoto" class="mt-3 rounded-lg overflow-auto max-h-[80vh] bg-pit">${PH.u.map((u, i) => `<img src="${u}" alt="Your lyrics photo" class="block w-full cursor-zoom-in" onclick="phBig(${i})">`).join("")}</div>
+  <div class="row mt-2">${PH.u.map((_, i) => `<span class="row !gap-1"><button class="btn sm" onclick="phBig(${i})">Full screen${PH.u.length > 1 ? " " + (i + 1) : ""}</button><button class="btn sm" onclick="phTurn(${i})">Turn</button><button class="btn sm" onclick="phDel(${i})">Remove</button></span>`).join("")}${phAddBtn("Add photo")}</div>`;
 function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
   const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="go('setlist')">← Songs</button>${pill(s)}</div>
     <h2 class="text-[22px] mt-2.5 mb-0">${esc(s.title)}</h2><div class="dim">${esc(s.from)}</div>
     <div class="mt-3"><div class="dim text-[13px] mb-1">Live practice: sing songs with guitar · today</div>${clockBox("songs")}</div></div>`;
   const sheetBox = `<textarea id="sheetTa" class="!min-h-[240px]" oninput="typeSave('sheet',this.value)" onpaste="sheetPaste(this)" placeholder="G        D\nfirst line of lyrics\nEm       C\nsecond line">${esc(s.sheet)}</textarea><div class="row mt-2"><button class="btn primary" onclick="typeFlush();fld('sheet',el('sheetTa').value);toast('Saved')">Save lyrics and chords</button><span id="typeState" class="dim text-[13px]">Saves by itself while you type.</span></div>`;
-  if (!s.sheet.trim()) return head + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
+  if (PH.id !== s.id) phLoad(s.id);
+  const hasPh = PH.id === s.id && PH.u.length > 0, showPh = hasPh && phTab === "photo";
+  if (!s.sheet.trim()) return head + `<div class="card"><h2>My lyrics photo</h2>${hasPh ? phView() : phAddBtn("Add lyrics photo")}</div>` + `<div class="card"><h2>Add lyrics and chords · one time, 20 seconds</h2>
     <div class="mb-3">1. Press <b>Find chords</b>. Chord site opens with this song.<br>2. There: select lyrics with chords, copy.<br>3. Come back, paste in box below. Done.</div>
     <div class="row mb-3"><a class="btn primary" target="_blank" href="https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(s.title)}">Find chords</a><span class="dim text-[13px]">Tool cannot copy lyrics itself: lyrics are copyrighted and chord sites block robots.</span></div>${sheetBox}</div>`;
   const t = s.takes[s.takes.length - 1], L = lyr(s), cl = songChords(s), c = cl.length ? capoPlan(cl.join(" "), s.keyShift || 0) : null, lc = (s.chordChecks || []).slice(-1)[0], plays = s.plays || [];
@@ -1398,7 +1428,8 @@ function vSong() {
   return head + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
       <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${pa_speed}" class="w-[100px] !p-0" oninput="pa_speed=+this.value"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim">Voice: sing now.</div><div id="paChordHear" class="dim">Guitar: play now.</div></div>` : ""}
-    ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div></div>
+    ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="row mt-3">${hasPh ? `<button class="btn sm ${showPh ? "primary" : ""}" onclick="phTab='photo';render()">My lyrics photo</button><button class="btn sm ${showPh ? "" : "primary"}" onclick="phTab='sheet';render()">Chords</button>` : phAddBtn("Add lyrics photo")}</div>
+    ${showPh ? phView() : `<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, (s.keyShift || 0) - (c ? c.capo : 0), s.simple !== false)}</div>`}</div>
   ${lp ? `<div class="card"><h2>Your recording · ${fmt(lp.res.sec)}</h2>
     <div class="row"><div><div class="dim text-xs">GUITAR: RIGHT CHORDS</div><div class="text-2xl font-bold">${pct(lp.res.chord, 70)}${prev ? diff(lp.res.chord, prev.chord) : ""}</div></div>
       <div><div class="dim text-xs">VOICE AND GUITAR: RIGHT NOTES</div><div class="text-2xl font-bold">${pct(lp.res.key, 80)}${prev ? diff(lp.res.key, prev.key) : ""}</div></div></div>
