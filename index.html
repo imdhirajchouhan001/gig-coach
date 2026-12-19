@@ -403,28 +403,30 @@ const micWant = () => outEar || S.echo === false ? "ear" : view === "lesson" && 
 function npLoud(x) { let lo = 0, hp = 0, e = 0; const n = x.length, a = 0.325, b = 0.031; for (let i = n - 3072; i < n; i++) { lo += a * (x[i] - lo); hp += b * (lo - hp); if (i >= n - 2048) e += (lo - hp) ** 2; } return 10 * Math.log10(e / 2048 + 1e-12); }
 /* Is this sound the video or you? Turn the video softer (never silent, that sounds like a stop) for half a second and listen. The sound falls and then comes back = video, so the bar goes above it.
    The sound stays = you, and it counts for the next 45 seconds, then 90, then 3 minutes, so checks become rare. Until this check is passed nothing counts. true = not you. */
-const GT = { bar: -200, at: 0, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, me: -200, twice: 0 };
+const GT = { bar: -200, at: 0, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, me: -200, twice: 0, lag: -1, lag1: -999 };
 const gMid = (t, t2 = 1e15) => { const a = GT.h.filter(x => x[0] >= t && x[0] < t2).map(x => x[1]).sort((x, y) => x - y); return a.length ? a[a.length >> 1] : -120; };
 function npGate(db) {
   const now = performance.now(), T = GT.test; GT.h.push([now, db]); while (GT.h[0][0] < now - 2400) GT.h.shift();
   if (GT.bar > -200) GT.bar -= Math.min(1, (now - GT.at) / 1000) * 0.02; GT.at = now; /* forget slowly, in case you were mistaken for the video */
   if (T) {
-    /* Monitor, TV and Bluetooth speakers play late, so the soft part can reach the microphone up to half a second after it was asked for: look for the softest 1/8 second in the whole second, not at one fixed moment.
+    /* The video went soft for half a second, starting at T.t. Monitor, TV and Bluetooth speakers play late, by an amount not known at first, so try every delay up to 0.6 s:
+       for each, compare the middle of the soft part with the sound before and after it. A real fall of half a second at any delay = video. Short gaps between your notes do not look like that.
+       Two videos found at the same delay = that is this speaker's delay, and later checks look only there, which makes them shorter and surer.
        The first time, you must pass twice in a row, because a video that happens to get louder during one check looks like you. */
-    if (!T.low && now > T.t + 1100) { let lo = 0; for (let a = T.t + 120; a <= now - 120; a += 40) lo = Math.min(lo, gMid(a, a + 120)); T.low = lo;
-      if (T.was - lo < 5) { GT.test = null; if (GT.wins || GT.twice) { GT.twice = 0; GT.quiet = 0; GT.me = T.was; GT.ok = now + Math.min(180000, 45000 * 2 ** GT.wins++); } else { GT.twice = 1; GT.next = now + 250; } } }
-    else if (T.low && now > T.t + 1600) { const back = gMid(now - 260); if (back - T.low > 4) { GT.bar = Math.max(GT.bar, Math.max(T.was, back) + 3); GT.ok = 0; GT.wins = 0; } GT.twice = 0; GT.test = null; GT.since = 0; GT.next = now + 2000; }
-    return true;
-  }
-  if (now < GT.ok) { /* you were proven. That holds through your breaths only when you are clearly louder than the video. Else your first pause ends it and the next sound is checked again, so the video alone does not count while you are silent */
-    const known = GT.bar > -150; if (db >= Math.max(GT.me - 10, known ? GT.bar : -200)) { GT.quiet = 0; return false; }
-    if (!GT.quiet) GT.quiet = now; if (now - GT.quiet > 700 && (!known || GT.me - GT.bar < 8)) { GT.ok = 0; GT.since = 0; }
+    if (now > T.t + (GT.lag >= 0 ? GT.lag + 900 : 1500)) { let s = -99, at = 0;
+      for (const L of GT.lag >= 0 ? [GT.lag] : [...Array(16)].map((_, i) => i * 40)) { const q = Math.min(T.was, gMid(T.t + L + 580, T.t + L + 880)) - gMid(T.t + L + 80, T.t + L + 480); if (q > s) { s = q; at = L; } }
+      GT.test = null;
+      if (s >= 6) { if (GT.lag < 0) { if (Math.abs(at - GT.lag1) <= 80) GT.lag = Math.round((at + GT.lag1) / 80) * 40; GT.lag1 = at; } GT.bar = Math.max(GT.bar, T.was + 3); GT.ok = 0; GT.wins = 0; GT.twice = 0; GT.since = 0; GT.next = now + 2000; }
+      else if (s < 4) { if (GT.wins || GT.twice) { GT.twice = 0; GT.quiet = 0; GT.me = T.was; GT.ok = now + Math.min(180000, 45000 * 2 ** GT.wins++); } else { GT.twice = 1; GT.next = now + 250; } }
+      else { GT.since = 0; GT.next = now + 800; } /* not clear: ask again soon, change nothing */
+    }
     return true;
   }
   if (db < GT.bar || db < -85) { GT.since = 0; return true; }
+  if (now < GT.ok) return db < Math.max(GT.me - 10, GT.bar > -150 ? GT.bar - 3 : -200); /* much softer than you were, or no louder than the video was: the video again */
   if (!ls || !ls.t0 || !lsPlayer || !lsPlayer.setVolume || ls.vol === undefined) return true;
   if (!GT.since) GT.since = now;
-  if (now - GT.since > 300 && now > GT.next) { const pl = lsPlayer, v = ls.vol; GT.test = { t: now, was: gMid(now - 260), low: 0 }; pl.setVolume(Math.max(1, Math.round(v * 0.2))); setTimeout(() => { try { pl.setVolume(v); if (ls) ls.volAt = Date.now(); } catch (e) {} }, 500); }
+  if (now - GT.since > 300 && now > GT.next) { const pl = lsPlayer, v = ls.vol; GT.test = { t: now, was: gMid(now - 260) }; pl.setVolume(Math.max(1, Math.round(v * 0.2))); setTimeout(() => { try { pl.setVolume(v); if (ls) ls.volAt = Date.now(); } catch (e) {} }, 500); }
   return true;
 }
 const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, twice: 0 });
