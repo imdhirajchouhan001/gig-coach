@@ -406,7 +406,7 @@ function npLoud(x) { let lo = 0, hp = 0, e = 0; const n = x.length, a = 0.325, b
 const GT = { bar: -200, at: 0, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, me: -200, twice: 0, lag: -1, lag1: -999 };
 const gMid = (t, t2 = 1e15) => { const a = GT.h.filter(x => x[0] >= t && x[0] < t2).map(x => x[1]).sort((x, y) => x - y); return a.length ? a[a.length >> 1] : -120; };
 function npGate(db) {
-  const now = performance.now(), T = GT.test; GT.h.push([now, db]); while (GT.h[0][0] < now - 2400) GT.h.shift();
+  const now = performance.now(), T = GT.test; GT.db = db; GT.h.push([now, db]); while (GT.h[0][0] < now - 2400) GT.h.shift();
   if (GT.bar > -200) GT.bar -= Math.min(1, (now - GT.at) / 1000) * 0.02; GT.at = now; /* forget slowly, in case you were mistaken for the video */
   if (T) {
     /* The video went soft for half a second, starting at T.t. Monitor, TV and Bluetooth speakers play late, by an amount not known at first, so try every delay up to 0.6 s:
@@ -415,7 +415,7 @@ function npGate(db) {
        The first time, you must pass twice in a row, because a video that happens to get louder during one check looks like you. */
     if (now > T.t + (GT.lag >= 0 ? GT.lag + 900 : 1500)) { let s = -99, at = 0;
       for (const L of GT.lag >= 0 ? [GT.lag] : [...Array(16)].map((_, i) => i * 40)) { const q = Math.min(T.was, gMid(T.t + L + 580, T.t + L + 880)) - gMid(T.t + L + 80, T.t + L + 480); if (q > s) { s = q; at = L; } }
-      GT.test = null;
+      GT.test = null; GT.last = (s >= 6 ? "video" : s < 4 ? "you" : "not clear") + ", fall " + Math.round(s) + " dB at delay " + at + " ms";
       if (s >= 6) { if (GT.lag < 0) { if (Math.abs(at - GT.lag1) <= 80) GT.lag = Math.round((at + GT.lag1) / 80) * 40; GT.lag1 = at; } GT.bar = Math.max(GT.bar, T.was + 3); GT.ok = 0; GT.wins = 0; GT.twice = 0; GT.since = 0; GT.next = now + 2000; }
       else if (s < 4) { if (GT.wins || GT.twice) { GT.twice = 0; GT.quiet = 0; GT.me = T.was; GT.ok = now + Math.min(180000, 45000 * 2 ** GT.wins++); } else { GT.twice = 1; GT.next = now + 250; } }
       else { GT.since = 0; GT.next = now + 800; } /* not clear: ask again soon, change nothing */
@@ -430,7 +430,10 @@ function npGate(db) {
   return true;
 }
 const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, twice: 0 });
-const micNote = () => NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming.";
+/* the part in brackets says what the tool measured, so a wrong decision can be found without guessing */
+const VER = "v47", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
+const micWhy = () => `  [${VER} · sound now ${gNum(GT.db)} · video up to ${gNum(GT.bar)} · you ${gNum(GT.me)} · speaker delay ${GT.lag >= 0 ? GT.lag + " ms" : "not known"} · last check: ${GT.last || "none yet"}]`;
+const micNote = () => { const t = NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming."; return t ? t + micWhy() : ""; };
 function lsVolume() {
   if (!ls || !lsPlayer || !lsPlayer.setVolume || !lsPlayer.getVolume || GT.test) return; const v = lsPlayer.getVolume();
   if (NP.mode === "gate" && ls.vol === undefined) { ls.volWas = v; ls.vol = Math.min(v, 20); lsPlayer.setVolume(ls.vol); gateReset(); ls.volAt = Date.now(); }
