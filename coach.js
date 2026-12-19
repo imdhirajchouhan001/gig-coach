@@ -386,7 +386,7 @@ function coMiss(ds) { if (ds.length < 25) return; const d = today(), x = S.days[
 const CO_LV = [[0, "Starting"], [50, "Getting steady"], [70, "In tune"], [85, "Stage singer"]], coLv = a => CO_LV.filter(l => a >= l[0]).pop()[1];
 function coHund() {
   if (!S.hund) S.hund = { start: today() }; const D = [...Array(100)].map((_, i) => addDays(S.hund.start, i)), n = Math.min(100, D.filter(d => d <= today()).length), row = D.slice(0, n).map((d, i) => ({ i, d, m: dayMin(d), a: dayAcc(d) })), got = row.filter(x => x.a !== null);
-  const old = Object.keys(S.days).concat((S.checks || []).map(c => c.d)).filter(d => d < S.hund.start).filter((d, i, A) => A.indexOf(d) === i).sort().map(dayAcc).filter(a => a !== null).slice(-3), base = old.length ? coAvg(old) : got.length ? got[0].a : null, now = myLevel().v ?? base;
+  const old = Object.keys(S.days).concat((S.checks || []).map(c => c.d)).filter(d => d < S.hund.start).filter((d, i, A) => A.indexOf(d) === i).sort().map(dayAcc).filter(a => a !== null).slice(-3), base = old.length ? coAvg(old) : got.length ? got[0].a : null, now = myLevel().top ?? base;
   let pace = null; if (got.length >= 7) { const mx = got.reduce((a, x) => a + x.i, 0) / got.length, my = got.reduce((a, x) => a + x.a, 0) / got.length, v = got.reduce((a, x) => a + (x.i - mx) ** 2, 0), b = v ? got.reduce((a, x) => a + (x.i - mx) * (x.a - my), 0) / v : 0; pace = Math.max(0, Math.min(95, Math.round(my + b * (99 - mx)))); }
   const ms = Object.keys(S.days).filter(d => S.days[d].ms).sort().slice(-3).map(d => S.days[d].ms.c); return { D, n, row, done: row.filter(x => kept(x.d)).length, base, now, pace, miss: coAvg(ms) };
 }
@@ -394,15 +394,15 @@ const CO_LAG = { low: "Notes too low", high: "Notes too high", drop: "Notes fall
 const coLags = () => { const c = {}; (S.fix || []).filter(f => f.d >= addDays(today(), -6)).forEach(f => (c[f.kind] = c[f.kind] || []).push(f)); return Object.keys(c).sort((a, b) => c[b].length - c[a].length).slice(0, 3).map(k => [k, c[k]]); };
 /* top of Today: day, streak, level, and one message only */
 function coHundStrip() {
-  const h = coHund(), lv = myLevel(), st = streakInfo(), a = lv.v, nx = a === null ? null : CO_LV.find(l => l[0] > a), l = coLags()[0], old = a !== null && lv.gap >= 3;
+  const h = coHund(), lv = myLevel(), st = streakInfo(), a = lv.top, nx = a === null ? null : CO_LV.find(l => l[0] > a), l = coLags()[0], old = a !== null && lv.gap >= 3;
   const msg = st.risk ? `<b class="warn">Rest day used yesterday.</b> Do ${STREAK_MIN} minutes today and your ${st.n}-day streak stays.`
-    : old ? `<b class="warn">Not checked for ${lv.gap} days.</b> You were at ${a}%. Sing today and prove you still are.`
+    : old ? `<b class="warn">Not checked for ${lv.gap} days.</b> Your level is ${a}%. Sing today and prove you still are.`
     : lv.hard.length ? `<b>Hard for you now:</b> ${lv.hard.slice(0, 2).map(q => esc(q.name) + " " + q.acc + "%").join(", ")}.${lv.rest === null ? "" : ` <span class="dim">On everything else you are at ${lv.rest}%.</span>`}`
     : l ? `<b>You are lagging in: ${CO_LAG[l[0]].toLowerCase()}.</b> <span class="dim">${CO_TIP[l[0]]}</span>` : "";
-  const day = lv.today === null || a === null ? "" : ` · today <b class="${accCls(lv.today)}">${lv.today}%</b>${lv.today === a ? "" : lv.today > a ? ' <span class="good">▲ above your level</span>' : ' <span class="dim">▼ under your level</span>'}`;
+  const day = a === null ? "" : (lv.today === null ? "" : ` · today <b class="${accCls(lv.today)}">${lv.today}%</b>`) + (lv.v < a ? ` <span class="dim">· last 7 days ${lv.v}%. Pass ${a} and your level goes up.</span>` : ' <span class="good">· level is at your best</span>');
   return `<div class="card !border-accent cursor-pointer" onclick="go('progress')"><div class="row justify-between"><b class="text-lg">Day ${h.n} of 100</b><b>${st.n} day streak</b></div>
     <div class="h-2.5 rounded-full bg-panel2 overflow-hidden mt-2"><div class="h-full bg-accent rounded-full" style="width:${h.n}%"></div></div>
-    <div class="mt-2">${a === null ? "First score today starts your level." : `Your level <b class="${old ? "dim" : accCls(a)}">${a}%</b> · ${coLv(a)}${nx ? ` · ${nx[0] - a} to "${nx[1]}"` : ""}${day}`}</div>${msg ? `<div class="text-[13px] mt-1">${msg}</div>` : ""}</div>`;
+    <div class="mt-2">${a === null ? "First score today starts your level." : `Your level <b class="${accCls(a)}">${a}%</b> · ${coLv(a)}${nx ? ` · ${nx[0] - a} to "${nx[1]}"` : ""}${day}`}</div>${msg ? `<div class="text-[13px] mt-1">${msg}</div>` : ""}</div>`;
 }
 function coHundCard() {
   const h = coHund(), t = today(), L = coLags(), by = {}; h.row.forEach(x => by[x.d] = x);
@@ -414,7 +414,7 @@ function coHundCard() {
     <div class="dim text-xs mt-1">${h.pace === null ? "Pace shows after 7 days with a score." : "Pace is a simple line through your scores. It is a guess, not a promise."}</div>
     <div class="grid gap-1 mt-3" style="grid-template-columns:repeat(20,minmax(0,1fr))">${h.D.map(cell).join("")}</div><div class="dim text-xs mt-1">Green = 16 minutes or more and 70% or more. Purple = 16 minutes or more. Grey = missed.</div>
     <h3>Your level</h3><div class="grid grid-cols-4 gap-1 text-center text-[13px]">${CO_LV.map((l, i) => { const on = h.now !== null && coLv(h.now) === l[1]; return `<div class="rounded-lg py-2 ${on ? "bg-accent text-onaccent font-bold" : "bg-panel2"}">${l[1]}<div class="text-xs">${l[0]}${CO_LV[i + 1] ? " to " + (CO_LV[i + 1][0] - 1) + "%" : "% and up"}</div></div>`; }).join("")}</div>
-    <div class="dim text-xs mt-2">Level = every scored session of your last 7 practice days, as one number. Voice and guitar together. Longer sessions count more. Talking is left out of lesson and reels scores.${myLevel().gap >= 3 ? ` <b class="warn">Last score is ${myLevel().gap} days old.</b>` : ""}</div>
+    <div class="dim text-xs mt-2">Level = the best number you reached. It never goes down. It goes up when your last 7 practice days, as one number, pass it. Voice and guitar together. Longer sessions count more. Talking is left out of lesson and reels scores.${myLevel().gap >= 3 ? ` <b class="warn">Last score is ${myLevel().gap} days old.</b>` : ""}</div>
     <h3>Hard for you now</h3>${myLevel().hard.length ? myLevel().hard.map(q => `<div class="row py-1 border-t border-line"><span class="flex-1 min-w-0">${esc(q.name)}</span><b class="${accCls(q.acc)}">${q.acc}%</b><span class="dim text-[13px] w-[150px] text-right">${h.now - q.acc} under your level</span></div>`).join("") + (myLevel().rest === null ? "" : `<div class="text-[13px] mt-1">On everything else you are at <b>${myLevel().rest}%</b>. These pull your level down. Do them slower and more often.</div>`) : '<div class="dim">Nothing is far under your level in your last 7 practice days.</div>'}
     <h3>You against trained singers</h3><div>${h.miss === null ? "Sing one lesson, class or reel. Then you see how far your notes are from a trained singer." : `Your notes miss by about <b>${h.miss} cents</b>. Trained singers miss by 30 to 42. ${h.miss <= 42 ? "<b class=\"good\">You are in their range.</b>" : `<b>You are ${h.miss - 42} cents away.</b>`} <span class="dim">100 cents = half a step.</span>`}</div>
     ${songs.length ? `<h3>You against the original singer</h3>${songs.map(([n, a]) => `<div class="row py-1"><span class="flex-1">${esc(n)}</span><b class="${accCls(a)}">${a}% matched</b><span class="dim text-[13px] w-[90px] text-right">${100 - a}% away</span></div>`).join("")}` : ""}
