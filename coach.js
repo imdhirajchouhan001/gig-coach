@@ -24,6 +24,17 @@ function coScore(frames, n, sh, seg = 10) {
   frames.forEach(([t, m]) => { if (m === null) return; const b = coNear(n, Math.floor(t / CO_STEP), m, sh); if (!b) return; const q = o.seg[Math.floor(t / seg)] = o.seg[Math.floor(t / seg)] || [0, 0]; o.tot++; q[1]++; if (Math.abs(b.d) <= CO_TOL) { o.ok++; q[0]++; } else if (b.d > 0) o.hi++; else o.lo++; });
   return o;
 }
+/* Talking is not singing. In talk the pitch never rests on a note. Frames come 25 a second.
+   A frame is "held" when the notes 0.1 s around it stay inside one half step. A 2-second stretch where under 1 in 5 heard frames is held counts as talk.
+   Measured on 2 speech and 4 singing recordings: 71 to 100% of talk stretches found, 0 to 10% of singing stretches lost. Returns 1 for each talk frame. */
+function coTalk(frames) {
+  const n = frames.length, held = new Uint8Array(n), out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { if (frames[i][1] === null) continue; let lo = 1e9, hi = -1e9, c = 0; for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) { const m = frames[k][1]; if (m === null) continue; c++; if (m < lo) lo = m; if (m > hi) hi = m; } if (c >= 4 && hi - lo <= 1) held[i] = 1; }
+  for (let s = 0; s < n; s += 25) { const e = Math.min(n, s + 50); let v = 0, h = 0; for (let i = s; i < e; i++) if (frames[i][1] !== null) { v++; h += held[i]; } if (v >= 8 && h < v * 0.2) for (let i = s; i < e; i++) out[i] = 1; }
+  return out;
+}
+/* same frames, with talk made silent */
+const coSing = frames => { const k = coTalk(frames); return frames.map((f, i) => k[i] ? [f[0], null] : f); };
 /* note line without octave jumps */
 function coUnwrap(r) { let p = null; return r.map(x => { if (!x) return null; if (p !== null) x = p + coD(x, p); p = x; return Math.round(x * 10) / 10; }); }
 /* keep only the last time you sang each part (you may have jumped back) */
@@ -116,7 +127,7 @@ function coPatterns(n) {
 }
 /* one exercise in your own range, one half step higher each round */
 function coKeys(p, lo = 47, hi = 60, max = 3) { const bot = Math.min(...p.iv), top = Math.max(...p.iv), a = lo - bot, b = hi - top, mid = Math.max(a, Math.min(b - max + 1, Math.round((a + b) / 2) - 1)), out = []; for (let k = mid; k <= b && out.length < max; k++) out.push(p.iv.map((x, i) => ({ m: k + x, d: p.d[i] }))); return out; }
-if (typeof module !== "undefined") module.exports = { coPatterns, coKeys, coD, coShift, coScore, coFind, coPhrase, coJudge, coWhat, coClass, coParts };
+if (typeof module !== "undefined") module.exports = { coTalk, coSing, coPatterns, coKeys, coD, coShift, coScore, coFind, coPhrase, coJudge, coWhat, coClass, coParts };
 
 /* ================= screen, voice and sound (browser only) ================= */
 let co = null, coRunIds = [];
@@ -140,7 +151,7 @@ function coSave(src, title, list, more) {
 }
 /* shared by lessons and songs with the singer */
 function coReview(src, title, vid, frames, n, base) {
-  if (!n || !frames.length) return null; const auto = coShift(frames, n, base), sh = base + auto, sc = coScore(frames, n, sh); coMiss(frames.filter(x => x[1] !== null).map(x => coNear(n, Math.floor(x[0] / CO_STEP), x[1], sh)).filter(Boolean).map(x => x.d));
+  if (!n || !frames.length) return null; frames = coSing(frames); const auto = coShift(frames, n, base), sh = base + auto, sc = coScore(frames, n, sh); coMiss(frames.filter(x => x[1] !== null).map(x => coNear(n, Math.floor(x[0] / CO_STEP), x[1], sh)).filter(Boolean).map(x => x.d));
   return { auto, sc, ids: coSave(src, title, coFind(frames, n, sh), { vid, sh: Math.round(sh * 10) / 10 }) };
 }
 /* while you sing: find your scale again every 3 seconds and recount if it changed */
@@ -373,31 +384,38 @@ function coMiss(ds) { if (ds.length < 25) return; const d = today(), x = S.days[
 
 /* ---- 100 days: where you started, where you are, how far to go ---- */
 const CO_LV = [[0, "Starting"], [50, "Getting steady"], [70, "In tune"], [85, "Stage singer"]], coLv = a => CO_LV.filter(l => a >= l[0]).pop()[1];
-/* voice only: guitar chords do not count here */
-const coVoAcc = d => coAvg([(lastCheck(d) || {}).inTune, stepAcc(d, "voice"), stepAcc(d, "riyaz"), dayStats(d).ky, stepAcc(d, "reels")].filter(x => x !== null && x !== undefined));
 function coHund() {
-  if (!S.hund) S.hund = { start: today() }; const D = [...Array(100)].map((_, i) => addDays(S.hund.start, i)), n = Math.min(100, D.filter(d => d <= today()).length), row = D.slice(0, n).map((d, i) => ({ i, d, m: dayMin(d), a: coVoAcc(d) })), got = row.filter(x => x.a !== null);
-  const old = Object.keys(S.days).concat((S.checks || []).map(c => c.d)).filter(d => d < S.hund.start).filter((d, i, A) => A.indexOf(d) === i).sort().map(coVoAcc).filter(a => a !== null).slice(-3), base = old.length ? coAvg(old) : got.length ? got[0].a : null, now = got.length ? coAvg(got.slice(-3).map(x => x.a)) : base;
+  if (!S.hund) S.hund = { start: today() }; const D = [...Array(100)].map((_, i) => addDays(S.hund.start, i)), n = Math.min(100, D.filter(d => d <= today()).length), row = D.slice(0, n).map((d, i) => ({ i, d, m: dayMin(d), a: dayAcc(d) })), got = row.filter(x => x.a !== null);
+  const old = Object.keys(S.days).concat((S.checks || []).map(c => c.d)).filter(d => d < S.hund.start).filter((d, i, A) => A.indexOf(d) === i).sort().map(dayAcc).filter(a => a !== null).slice(-3), base = old.length ? coAvg(old) : got.length ? got[0].a : null, now = myLevel().v ?? base;
   let pace = null; if (got.length >= 7) { const mx = got.reduce((a, x) => a + x.i, 0) / got.length, my = got.reduce((a, x) => a + x.a, 0) / got.length, v = got.reduce((a, x) => a + (x.i - mx) ** 2, 0), b = v ? got.reduce((a, x) => a + (x.i - mx) * (x.a - my), 0) / v : 0; pace = Math.max(0, Math.min(95, Math.round(my + b * (99 - mx)))); }
-  const ms = Object.keys(S.days).filter(d => S.days[d].ms).sort().slice(-3).map(d => S.days[d].ms.c); return { D, n, row, done: row.filter(x => x.m >= 10).length, base, now, pace, miss: coAvg(ms) };
+  const ms = Object.keys(S.days).filter(d => S.days[d].ms).sort().slice(-3).map(d => S.days[d].ms.c); return { D, n, row, done: row.filter(x => kept(x.d)).length, base, now, pace, miss: coAvg(ms) };
 }
 const CO_LAG = { low: "Notes too low", high: "Notes too high", drop: "Notes fall at the end", late: "Late start", early: "Early start", shaky: "Shaking notes", other: "Wrong notes" };
 const coLags = () => { const c = {}; (S.fix || []).filter(f => f.d >= addDays(today(), -6)).forEach(f => (c[f.kind] = c[f.kind] || []).push(f)); return Object.keys(c).sort((a, b) => c[b].length - c[a].length).slice(0, 3).map(k => [k, c[k]]); };
+/* top of Today: day, streak, level, and one message only */
 function coHundStrip() {
-  const h = coHund(), g = h.now === null ? null : Math.max(0, 70 - h.now), l = coLags()[0];
-  return `<div class="card !border-accent cursor-pointer" onclick="go('progress')"><div class="row justify-between"><b class="text-lg">Day ${h.n} of 100</b><span class="text-[13px]">${h.now === null ? "First score today starts your line." : g ? `You are at <b class="${accCls(h.now)}">${h.now}%</b>. <b>${g} points</b> to "In tune".` : `You are at <b class="good">${h.now}%</b>. Goal 70 reached.`}</span></div>
-    <div class="h-2.5 rounded-full bg-panel2 overflow-hidden mt-2"><div class="h-full bg-accent rounded-full" style="width:${h.n}%"></div></div>${l ? `<div class="text-[13px] mt-2"><b>You are lagging in: ${CO_LAG[l[0]].toLowerCase()}.</b> <span class="dim">${CO_TIP[l[0]]}</span></div>` : ""}</div>`;
+  const h = coHund(), lv = myLevel(), st = streakInfo(), a = lv.v, nx = a === null ? null : CO_LV.find(l => l[0] > a), l = coLags()[0], old = a !== null && lv.gap >= 3;
+  const msg = st.risk ? `<b class="warn">Rest day used yesterday.</b> Do ${STREAK_MIN} minutes today and your ${st.n}-day streak stays.`
+    : old ? `<b class="warn">Not checked for ${lv.gap} days.</b> You were at ${a}%. Sing today and prove you still are.`
+    : lv.hard.length ? `<b>Hard for you now:</b> ${lv.hard.slice(0, 2).map(q => esc(q.name) + " " + q.acc + "%").join(", ")}.${lv.rest === null ? "" : ` <span class="dim">On everything else you are at ${lv.rest}%.</span>`}`
+    : l ? `<b>You are lagging in: ${CO_LAG[l[0]].toLowerCase()}.</b> <span class="dim">${CO_TIP[l[0]]}</span>` : "";
+  const day = lv.today === null || a === null ? "" : ` · today <b class="${accCls(lv.today)}">${lv.today}%</b>${lv.today === a ? "" : lv.today > a ? ' <span class="good">▲ above your level</span>' : ' <span class="dim">▼ under your level</span>'}`;
+  return `<div class="card !border-accent cursor-pointer" onclick="go('progress')"><div class="row justify-between"><b class="text-lg">Day ${h.n} of 100</b><b>${st.n} day streak</b></div>
+    <div class="h-2.5 rounded-full bg-panel2 overflow-hidden mt-2"><div class="h-full bg-accent rounded-full" style="width:${h.n}%"></div></div>
+    <div class="mt-2">${a === null ? "First score today starts your level." : `Your level <b class="${old ? "dim" : accCls(a)}">${a}%</b> · ${coLv(a)}${nx ? ` · ${nx[0] - a} to "${nx[1]}"` : ""}${day}`}</div>${msg ? `<div class="text-[13px] mt-1">${msg}</div>` : ""}</div>`;
 }
 function coHundCard() {
   const h = coHund(), t = today(), L = coLags(), by = {}; h.row.forEach(x => by[x.d] = x);
-  const cell = (d, i) => { const x = by[d], on = x && x.m >= 10, c = !x ? "border border-line" : on ? (x.a !== null && x.a >= 70 ? "bg-good" : "bg-accent") : d === t ? "border-2 border-accent" : "bg-panel2"; return `<i class="aspect-square rounded-sm ${c}" title="Day ${i + 1}, ${d}${x ? ": " + x.m + " min" + (x.a === null ? "" : ", " + x.a + "%") : ""}"></i>`; };
+  const cell = (d, i) => { const x = by[d], on = x && kept(d), c = !x ? "border border-line" : on ? (x.a !== null && x.a >= 70 ? "bg-good" : "bg-accent") : d === t ? "border-2 border-accent" : "bg-panel2"; return `<i class="aspect-square rounded-sm ${c}" title="Day ${i + 1}, ${d}${x ? ": " + x.m + " min" + (x.a === null ? "" : ", " + x.a + "%") : ""}"></i>`; };
   const songs = (S.reels || []).map(r => [r.title, Math.max(-1, ...(r.plays || []).map(p => p.acc).filter(a => a !== null && a !== undefined))]).filter(x => x[1] >= 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const box = (l, v, c) => `<div><div class="dim text-xs">${l}</div><div class="text-2xl font-bold ${c || ""}">${v}</div></div>`;
   return `<div class="card !border-accent"><div class="row justify-between"><h2 class="m-0">100 days of voice</h2><b>Day ${h.n} · practised ${h.done}</b></div>
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">${box("WHERE YOU STARTED", h.base === null ? "–" : h.base + "%", "dim")}${box("NOW", h.now === null ? "–" : h.now + "%", accCls(h.now))}${box("LEFT TO GOAL 70%", h.now === null ? "–" : h.now >= 70 ? "Reached" : 70 - h.now + (h.now === 69 ? " point" : " points"))}${box("DAY 100 AT THIS PACE", h.pace === null ? "–" : "about " + h.pace + "%")}</div>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">${box("WHERE YOU STARTED", h.base === null ? "–" : h.base + "%", "dim")}${box("YOUR LEVEL NOW", h.now === null ? "–" : h.now + "%", accCls(h.now))}${box("LEFT TO GOAL 70%", h.now === null ? "–" : h.now >= 70 ? "Reached" : 70 - h.now + (h.now === 69 ? " point" : " points"))}${box("DAY 100 AT THIS PACE", h.pace === null ? "–" : "about " + h.pace + "%")}</div>
     <div class="dim text-xs mt-1">${h.pace === null ? "Pace shows after 7 days with a score." : "Pace is a simple line through your scores. It is a guess, not a promise."}</div>
-    <div class="grid gap-1 mt-3" style="grid-template-columns:repeat(20,minmax(0,1fr))">${h.D.map(cell).join("")}</div><div class="dim text-xs mt-1">Green = practised and 70% or more. Purple = practised. Grey = missed.</div>
+    <div class="grid gap-1 mt-3" style="grid-template-columns:repeat(20,minmax(0,1fr))">${h.D.map(cell).join("")}</div><div class="dim text-xs mt-1">Green = 16 minutes or more and 70% or more. Purple = 16 minutes or more. Grey = missed.</div>
     <h3>Your level</h3><div class="grid grid-cols-4 gap-1 text-center text-[13px]">${CO_LV.map((l, i) => { const on = h.now !== null && coLv(h.now) === l[1]; return `<div class="rounded-lg py-2 ${on ? "bg-accent text-onaccent font-bold" : "bg-panel2"}">${l[1]}<div class="text-xs">${l[0]}${CO_LV[i + 1] ? " to " + (CO_LV[i + 1][0] - 1) + "%" : "% and up"}</div></div>`; }).join("")}</div>
+    <div class="dim text-xs mt-2">Level = every scored session of your last 7 practice days, as one number. Voice and guitar together. Longer sessions count more. Talking is left out of lesson and reels scores.${myLevel().gap >= 3 ? ` <b class="warn">Last score is ${myLevel().gap} days old.</b>` : ""}</div>
+    <h3>Hard for you now</h3>${myLevel().hard.length ? myLevel().hard.map(q => `<div class="row py-1 border-t border-line"><span class="flex-1 min-w-0">${esc(q.name)}</span><b class="${accCls(q.acc)}">${q.acc}%</b><span class="dim text-[13px] w-[150px] text-right">${h.now - q.acc} under your level</span></div>`).join("") + (myLevel().rest === null ? "" : `<div class="text-[13px] mt-1">On everything else you are at <b>${myLevel().rest}%</b>. These pull your level down. Do them slower and more often.</div>`) : '<div class="dim">Nothing is far under your level in your last 7 practice days.</div>'}
     <h3>You against trained singers</h3><div>${h.miss === null ? "Sing one lesson, class or reel. Then you see how far your notes are from a trained singer." : `Your notes miss by about <b>${h.miss} cents</b>. Trained singers miss by 30 to 42. ${h.miss <= 42 ? "<b class=\"good\">You are in their range.</b>" : `<b>You are ${h.miss - 42} cents away.</b>`} <span class="dim">100 cents = half a step.</span>`}</div>
     ${songs.length ? `<h3>You against the original singer</h3>${songs.map(([n, a]) => `<div class="row py-1"><span class="flex-1">${esc(n)}</span><b class="${accCls(a)}">${a}% matched</b><span class="dim text-[13px] w-[90px] text-right">${100 - a}% away</span></div>`).join("")}` : ""}
     <h3>Where you are lagging this week</h3>${L.length ? L.map(([k, f]) => { const o = f.filter(x => !x.fixed).sort((a, b) => b.w - a.w); return `<div class="row py-1.5 border-t border-line"><div class="flex-1 min-w-[200px]"><b>${CO_LAG[k]}</b> <span class="dim text-[13px]">${f.length} ${f.length === 1 ? "time" : "times"}. ${CO_TIP[k]}</span></div>${o.length ? `<button class="btn sm primary" onclick="coFix('${o.slice(0, 5).map(x => x.id).join(",")}')">Fix with me</button>` : '<span class="good text-[13px]">✓ all fixed</span>'}</div>`; }).join("") : '<div class="dim">Nothing saved yet.</div>'}
