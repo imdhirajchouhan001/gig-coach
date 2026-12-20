@@ -431,7 +431,7 @@ function npGate(db) {
 }
 const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, twice: 0 });
 /* the part in brackets says what the tool measured, so a wrong decision can be found without guessing */
-const VER = "v50", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
+const VER = "v51", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
 const micWhy = () => `  [${VER} · sound now ${gNum(GT.db)} · video up to ${gNum(GT.bar)} · you ${gNum(GT.me)} · speaker delay ${GT.lag >= 0 ? GT.lag + " ms" : "not known"} · last check: ${GT.last || "none yet"}]`;
 const micNote = () => { const t = NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming."; return t ? t + micWhy() : ""; };
 function lsVolume() {
@@ -1015,10 +1015,13 @@ window.pianoTap = async (c, note) => { if (piano) { pianoStop(); render(); } if 
 window.songDrone = () => { droneToggle(); render(); };
 /* same tanpura, new Sa */
 const droneAgain = () => { if (piano) { pianoStop(); pianoStart(); } if (drone) { droneToggle(); droneToggle(); } };
-window.saStep = d => { const s = cur(); s.sa = mod12(songKey(s, onPage(s)).sa + d); s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
-window.capoSet = c => { const s = cur(), K = songKey(s, onPage(s)); s.sa = mod12(pcOf(K.own) + +c - K.tr); s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
-window.saReset = () => { const s = cur(); delete s.sa; s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
-window.homeSet = v => { const s = cur(); if (v) s.home = v; else delete s.home; delete s.sa; s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); render(); };
+/* A scale or capo you set by hand is saved at once and stays (byMe): the tool does not change it by ear later.
+   If a recording is running, it starts again, so it is checked against the new setting. */
+const keyDone = (s, msg) => { s.saMsg = ""; s.mod = Date.now(); save(); droneAgain(); const again = !!pa; if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } render(); if (again) paStart(); const K = songKey(s, onPage(s)); toast("Saved: " + (msg || "Sa " + NOTE[K.sa % 12] + (K.home ? ", " + (K.capo ? "capo " + K.capo : "no capo") : "")) + (again ? ". Recording started again." : "")); };
+window.saStep = d => { const s = cur(); s.sa = mod12(songKey(s, onPage(s)).sa + d); s.byMe = 1; keyDone(s); };
+window.capoSet = c => { const s = cur(), K = songKey(s, onPage(s)); s.sa = mod12(pcOf(K.own) + +c - K.tr); s.byMe = 1; keyDone(s); };
+window.saReset = () => { const s = cur(); delete s.sa; delete s.byMe; keyDone(s, "back to automatic"); };
+window.homeSet = v => { const s = cur(); if (v) s.home = v; else delete s.home; delete s.sa; delete s.byMe; keyDone(s); };
 /* test my notes: piano plays one note, you sing it back. The wanted note is known here, so a wrong note is always told as wrong. */
 let nt = null, ntLast = null;
 const ntStop = () => { if (nt) { clearTimeout(nt.t); nt = null; pianoHush(); } };
@@ -1210,10 +1213,10 @@ window.paStart = async () => {
   pa.t = setInterval(paTick, 200); render();
   const box = el("paSheet") || el("paPhoto"); if (box) box.scrollTop = 0; paGlide();
 };
-let pa_speed = 4;
+let pa_speed = +(localStorage.getItem("gigspd") ?? 4);
 /* page speed for one song: 4 = whole page passes in 3.5 minutes. Kept for each song. */
 const paSpd = s => s.pspd === undefined ? 4 : s.pspd;
-const setSpd = (v, done) => { if (hasPhView()) { cur().pspd = +v; if (done) { cur().mod = Date.now(); save(); } } else pa_speed = +v; };
+const setSpd = (v, done) => { if (hasPhView()) { cur().pspd = +v; if (done) { cur().mod = Date.now(); save(); toast("Saved: page speed"); } } else { pa_speed = +v; if (done) { localStorage.setItem("gigspd", v); toast("Saved: page speed"); } } };
 const hasPhView = () => !!el("paPhoto");
 /* moves the lyrics photo smoothly on every screen frame while recording; a finger or mouse scroll moves the starting point */
 function paGlide() {
@@ -1270,7 +1273,7 @@ function paStop() {
   clearInterval(pa.t); const s = cur(), sec = Math.round((Date.now() - pa.t0) / 1000), fr = pa.frames;
   const res = { k: "t" + Date.now(), d: today(), sec, chord: pa.cf >= 10 ? Math.round(pa.ch / pa.cf * 100) : null, key: pa.held >= 25 ? Math.round(pa.good / pa.held * 100) : null, v: 2, heard: pa.nt >= 50 ? Math.round(pa.nh / pa.nt * 100) : null };
   const fx = sec >= 30 && fr.length >= 50 && pa.pcs.size ? coFind(pa.tr, coSongRef(pa.tr, pa.pcs), 0, true).slice(0, 4).map(f => { const q = pa.pos.find(x => x[0] >= f.a); return Object.assign(f, { song: s.id, pos: q ? Math.round(q[1] * 1000) / 1000 : null }); }) : [];
-  if (pa.capo !== pa.cap0) { s.sa = mod12(songKey(s, onPage(s)).sa + pa.capo - pa.cap0); s.saMsg = "Your guitar sounded like capo " + pa.capo + ", so this song is now set to capo " + pa.capo + "."; s.mod = Date.now(); }
+  if (pa.capo !== pa.cap0 && !s.byMe) { s.sa = mod12(songKey(s, onPage(s)).sa + pa.capo - pa.cap0); s.saMsg = "Your guitar sounded like capo " + pa.capo + ", so this song is now set to capo " + pa.capo + "."; s.mod = Date.now(); }
   const rec = pa.rec, chunks = pa.chunks; pa = null; paLast = { id: s.id, res, url: null };
   if (rec) { rec.onstop = async () => { const b = new Blob(chunks, { type: rec.mimeType }); paLast.url = URL.createObjectURL(b); if (sec >= 30) recPut(res.k, b); render(); if (sec >= 30) { const r = await strumAnalyse(b); if (r) { res.strum = r.steady; res.bpm = r.bpm; res.bpmFrom = r.from; res.bpmTo = r.to; save(); } if (resCard && resCard.title === "Recording · " + esc(s.title)) { resCard.note = strumWords(r) + " " + resCard.note; render(); } } }; rec.stop(); }
   if (sec >= 30) { s.plays = s.plays || []; s.plays.push(res); save(); }
@@ -1677,7 +1680,9 @@ const favs = () => S.songs.filter(s => s.fav);
 const starSvg = on => `<svg class="ic !m-0 !w-[22px] !h-[22px] ${on ? "text-warn" : "text-dim"}" viewBox="0 0 24 24" aria-hidden="true" ${on ? 'style="fill:currentColor"' : ""}><path d="M12 3l2.800 5.900 6.200.800-4.600 4.400 1.200 6.400L12 17.400 6.400 20.500l1.200-6.400L3 9.700l6.200-.800z"/></svg>`;
 const favBtn = s => `<button class="bg-transparent border-0 p-1 cursor-pointer align-middle" aria-pressed="${!!s.fav}" aria-label="${s.fav ? "Remove from favourites" : "Add to favourites"}: ${esc(s.title)}" title="${s.fav ? "Remove from favourites" : "Add to favourites"}" onclick="event.stopPropagation();fav_('${s.id}')">${starSvg(s.fav)}</button>`;
 window.fav_ = id => { const s = S.songs.find(x => x.id === id), y = scrollY, h = document.body.scrollHeight; s.fav = !s.fav; s.mod = Date.now(); save(); if (view === "song" && typeof typeFlush === "function") typeFlush(); render(); scrollTo(0, view === "setlist" && y > 200 ? y + document.body.scrollHeight - h : y); toast(s.fav ? "Added to favourites" : "Removed from favourites"); };
-let setO = localStorage.getItem("gigsort") || "sets", favOnly = false;
+let setO = localStorage.getItem("gigsort") || "sets", favOnly = false, recOnly = false;
+/* when you last recorded this song, as a time; 0 = never */
+const lastAt = g => Math.max(0, ...(g.plays || []).map(q => +String(q.k || "").slice(1) || Date.parse(q.d + "T12:00") || 0), Date.parse(lastDay(g) + "T00:00") || 0);
 const SORTS = [["sets", "Sort: by set"], ["capo", "Sort: no capo first, then capo 1, 2, 3"], ["az", "Sort: A to Z"], ["new", "Sort: practised last"], ["old", "Sort: not practised for long"], ["weak", "Sort: least clean first"], ["ready", "Sort: most ready first"]];
 window.setSort = v => { setO = v; localStorage.setItem("gigsort", v); render(); };
 const lastDay = s => [...(s.plays || []), ...s.runs, ...s.recalls, ...s.takes].reduce((m, x) => x.d > m ? x.d : m, "");
@@ -1694,7 +1699,8 @@ const songRows = L => `<table><tr><th class="w-[38px]"></th><th>Song</th><th>Cap
 function vSetlist() {
   const sets = ["Warm", "Retro", "Party", "Punjabi", "Trending", "Requests"], F = favs(), hit = S.songs.filter(setMatch), by = songCmp[setO];
   const tools = `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="🔍 Search song or film" aria-label="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[150px]" aria-label="Sort songs" onchange="setSort(this.value)">${SORTS.map(x => `<option value="${x[0]}" ${setO === x[0] ? "selected" : ""}>${x[1]}</option>`).join("")}</select><select class="flex-1 min-w-[130px]" aria-label="Show songs with status" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-  <div class="row mb-3"><button class="btn ${favOnly ? "" : "primary"}" aria-pressed="${!favOnly}" onclick="favOnly=false;render()">All songs · ${S.songs.length}</button><button class="btn ${favOnly ? "primary" : ""}" aria-pressed="${favOnly}" onclick="favOnly=true;render()">Favourites · ${F.length}</button></div>`;
+  <div class="row mb-3"><button class="btn ${favOnly || recOnly ? "" : "primary"}" aria-pressed="${!favOnly && !recOnly}" onclick="favOnly=recOnly=false;render()">All songs · ${S.songs.length}</button><button class="btn ${favOnly ? "primary" : ""}" aria-pressed="${favOnly}" onclick="favOnly=true;recOnly=false;render()">Favourites · ${F.length}</button><button class="btn ${recOnly ? "primary" : ""}" aria-pressed="${recOnly}" onclick="recOnly=true;favOnly=false;render()">Recent</button></div>`;
+  if (recOnly) { const R = S.songs.filter(g => lastAt(g) > 0 && setMatch(g)).sort((a, b) => lastAt(b) - lastAt(a)).slice(0, 15); return tools + `<div class="card !border-accent"><h2>Recent <span class="dim font-normal text-[13px]">songs you practised last, newest first</span></h2>${R.length ? songRows(R) : '<div class="dim">No song practised yet. Record one and it shows here.</div>'}</div>`; }
   const FL = favList();
   const favCard = `<div class="card !border-accent"><div class="row justify-between mb-2"><h2 class="m-0">My favourites <span class="dim font-normal text-[13px]">${by ? "practise these daily" : "no capo first"}</span></h2>${FL.length ? `<button class="btn primary" onclick="pqStart()">▶ Play all ${FL.length} in this order</button>` : ""}</div>${!F.length ? '<div class="dim">Press the star next to any song. It will stay here on top.</div>' : FL.length ? songRows(FL) : '<div class="dim">No favourite matches this search.</div>'}</div>`;
   if (favOnly) return tools + favCard;
