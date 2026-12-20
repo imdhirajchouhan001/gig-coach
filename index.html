@@ -431,7 +431,7 @@ function npGate(db) {
 }
 const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, twice: 0 });
 /* the part in brackets says what the tool measured, so a wrong decision can be found without guessing */
-const VER = "v49", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
+const VER = "v50", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
 const micWhy = () => `  [${VER} · sound now ${gNum(GT.db)} · video up to ${gNum(GT.bar)} · you ${gNum(GT.me)} · speaker delay ${GT.lag >= 0 ? GT.lag + " ms" : "not known"} · last check: ${GT.last || "none yet"}]`;
 const micNote = () => { const t = NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming."; return t ? t + micWhy() : ""; };
 function lsVolume() {
@@ -1402,7 +1402,7 @@ function scoreCard() {
     ${resCard.score === null ? "" : `<div class="mt-3"><span class="big ${accCls(resCard.score)}">${resCard.score}%</span> <span class="dim">accuracy in this session</span></div>`}
     ${resCard.note ? `<div class="mt-1 font-semibold">${resCard.note}</div>` : ""}${(() => { const lv = myLevel(), sc = resCard.score; if (sc === null || lv.v === null) return ""; const hd = lv.hard.find(q => resCard.title.includes(q.name) || resCard.title.includes(esc(q.name))), df = sc - lv.top;
       return `<div class="mt-2">Your level is <b>${lv.top}%</b>. This session: <b class="${df >= 0 ? "good" : "warn"}">${df === 0 ? "same as your level" : Math.abs(df) + (df > 0 ? " above your level" : " under your level")}</b>.${hd ? ` <b>This one is hard for you.</b>${lv.rest === null ? "" : ` On everything else you are at ${lv.rest}%.`} Do it slower and more often.` : ""}</div>`; })()}
-    ${coNextHTML()}${coList(resCard.fixes || [])}
+    ${coNextHTML()}${pqHTML()}${coList(resCard.fixes || [])}
     <div class="mt-3">${twoBig(d)}</div>${ya !== null && a !== null ? `<div class="dim text-[13px] mt-2">Yesterday accuracy ${ya}% <span class="${a >= ya ? "good" : "bad"}">${a >= ya ? "▲" : "▼"} ${Math.abs(a - ya)}</span></div>` : ""}
     <div class="mt-2">${whyLine()}</div>${weekBars()}</div>`;
 }
@@ -1605,7 +1605,7 @@ function render() {
   if (typeof typeFlush === "function") typeFlush();
   el("nav").innerHTML = [["today", "Today"], ["riyaz", "Riyaz"], ["setlist", "Songs"], ["progress", "Progress"], ["more", "More"]].map(v => `<button class="${view === v[0] ? "on" : ""}" onclick="go('${v[0]}')">${v[1]}</button>`).join("");
   el("chips").innerHTML = (bt ? `<span class="chip !bg-accent !text-onaccent" onclick="bt_()" title="Stop timer">■ ${BLOCKS.find(b => b[0] === bt.key)[1]} <b class="btClock !text-onaccent">0:00</b></span>` : "") + `<span class="chip" onclick="go('today')" title="Days in a row with practice"><b>${streak()}</b> day streak</span><span class="chip" onclick="go('today')"><b>L${S.level}</b> of 12</span><span class="chip" onclick="go('progress')" title="Progress to 2027 goal"><b>${Math.round(goal().overall * 100)}%</b> to goal</span>`;
-  el("main").innerHTML = scoreCard() + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "lesson" ? vLesson() : view === "song" ? vSong() : view === "reel" ? vReel() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
+  el("main").innerHTML = scoreCard() + (pq && !resCard && pqHTML() ? `<div class="card !border-accent !pt-1">${pqHTML()}</div>` : "") + (bt && !["today", "report", "riyaz", "song"].includes(view) ? `<div class="card !border-accent"><div class="row justify-between mb-2"><b>${BLOCKS.find(q => q[0] === bt.key)[1]}</b><button class="btn sm primary" onclick="bt_('${bt.key}')">■ Stop clock</button></div>${clockBox(bt.key)}</div>` : "") + (view === "report" ? vReport() : view === "lesson" ? vLesson() : view === "song" ? vSong() : view === "reel" ? vReel() : view === "setlist" ? vSetlist() : view === "progress" ? vProgress() : view === "guitar" ? vGuitar() : view === "requests" ? vRequests() : view === "gig" ? vGig() + vGigs() + vRequests() : view === "menu" ? vMenu() : view === "tools" ? vTools() : view === "riyaz" ? vRiyaz() : view === "more" ? vMore() : view === "takes" ? vTakes() : view === "office" ? vOffice() : vToday());
   document.body.classList.toggle("fit", !!el("fitCard")); topH(); fitPaint(); if (el("fitCard")) setTimeout(() => { const b = el("paPhoto"); if (b && b.dataset.fit && Math.abs(innerHeight - 14 - (b.getBoundingClientRect().bottom + scrollY)) > 2) fitPaint(); }, 250);
   if (view === "gig") gigFind();
   if (view === "lesson") lsMount();
@@ -1617,7 +1617,13 @@ function render() {
 }
 const leave = () => { resCard = null; clearTimeout(coNextT); coHush(); coRunIds = []; svClose(); if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
 window.go = v => { leave(); view = v; openSong = null; lsAuto = v === "lesson"; render(); scrollTo(0, 0); };
-window.open_ = id => { leave(); view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); scrollTo(0, 0); };
+/* Opening a song starts the recording by itself, when the song has words or a lyrics photo. keep = part of "play all favourites". */
+window.open_ = (id, keep) => { leave(); if (!keep) pq = null; view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); scrollTo(0, 0); setTimeout(() => { const g = cur(); if (view === "song" && g && g.id === id && !pa && ((g.sheet || "").trim() || PHK.has(g.id))) paStart(); }, 400); };
+/* favourites one after another, in the order of the list */
+let pq = null;
+window.pqStart = () => { const L = favList(); if (!L.length) return; pq = { ids: L.map(g => g.id), i: 0 }; open_(L[0].id, true); };
+window.pqNext = () => { if (!pq) return; pq.i++; if (pq.i >= pq.ids.length) { pq = null; go("setlist"); toast("All favourites done."); return; } open_(pq.ids[pq.i], true); };
+const pqHTML = () => { if (!pq || view !== "song" || pa) return ""; const n = S.songs.find(g => g.id === pq.ids[pq.i + 1]); return `<div class="row mt-3"><button class="btn primary !text-base !px-5 !py-2.5" onclick="pqNext()">${n ? "Next song: " + esc(n.title) : "Finish favourites"}</button><span class="dim text-[13px]">Song ${pq.i + 1} of ${pq.ids.length}.${n ? " Recording starts by itself." : ""}</span></div>`; };
 
 let openStep = null;
 window.step_ = k => { openStep = openStep === k ? null : k; render(); };
@@ -1672,22 +1678,25 @@ const starSvg = on => `<svg class="ic !m-0 !w-[22px] !h-[22px] ${on ? "text-warn
 const favBtn = s => `<button class="bg-transparent border-0 p-1 cursor-pointer align-middle" aria-pressed="${!!s.fav}" aria-label="${s.fav ? "Remove from favourites" : "Add to favourites"}: ${esc(s.title)}" title="${s.fav ? "Remove from favourites" : "Add to favourites"}" onclick="event.stopPropagation();fav_('${s.id}')">${starSvg(s.fav)}</button>`;
 window.fav_ = id => { const s = S.songs.find(x => x.id === id), y = scrollY, h = document.body.scrollHeight; s.fav = !s.fav; s.mod = Date.now(); save(); if (view === "song" && typeof typeFlush === "function") typeFlush(); render(); scrollTo(0, view === "setlist" && y > 200 ? y + document.body.scrollHeight - h : y); toast(s.fav ? "Added to favourites" : "Removed from favourites"); };
 let setO = localStorage.getItem("gigsort") || "sets", favOnly = false;
-const SORTS = [["sets", "Sort: by set"], ["az", "Sort: A to Z"], ["new", "Sort: practised last"], ["old", "Sort: not practised for long"], ["weak", "Sort: least clean first"], ["ready", "Sort: most ready first"]];
+const SORTS = [["sets", "Sort: by set"], ["capo", "Sort: no capo first, then capo 1, 2, 3"], ["az", "Sort: A to Z"], ["new", "Sort: practised last"], ["old", "Sort: not practised for long"], ["weak", "Sort: least clean first"], ["ready", "Sort: most ready first"]];
 window.setSort = v => { setO = v; localStorage.setItem("gigsort", v); render(); };
 const lastDay = s => [...(s.plays || []), ...s.runs, ...s.recalls, ...s.takes].reduce((m, x) => x.d > m ? x.d : m, "");
 const cleanN = s => s.runs.filter(r => r.clean).length;
-const songCmp = { az: (a, b) => a.title.localeCompare(b.title), new: (a, b) => lastDay(b).localeCompare(lastDay(a)), old: (a, b) => lastDay(a).localeCompare(lastDay(b)), weak: (a, b) => cleanN(a) - cleanN(b), ready: (a, b) => status(b) - status(a) || cleanN(b) - cleanN(a) };
+const capoC = new Map(), capoN = g => { const c = capoC.get(g.id); if (c && c.m === g.mod && c.p === onPage(g)) return c.v; const K = songKey(g, onPage(g)), v = !K.home || K.capo === null || K.capo === undefined ? 99 : K.capo; capoC.set(g.id, { m: g.mod, p: onPage(g), v }); return v; };
+/* favourites in list order: your chosen sort, or no capo first when sorted by set */
+const favList = () => favs().filter(setMatch).sort(songCmp[setO] || songCmp.capo);
+const songCmp = { capo: (a, b) => capoN(a) - capoN(b) || status(b) - status(a) || a.title.localeCompare(b.title), az: (a, b) => a.title.localeCompare(b.title), new: (a, b) => lastDay(b).localeCompare(lastDay(a)), old: (a, b) => lastDay(a).localeCompare(lastDay(b)), weak: (a, b) => cleanN(a) - cleanN(b), ready: (a, b) => status(b) - status(a) || cleanN(b) - cleanN(a) };
 const agoTxt = s => { const d = lastDay(s); if (!d) return '<span class="dim">never</span>'; const n = Math.round((new Date(today() + "T12:00") - new Date(d + "T12:00")) / 864e5); return n <= 0 ? "today" : n === 1 ? "yesterday" : n + " days ago"; };
-const songRows = L => `<table><tr><th class="w-[38px]"></th><th>Song</th><th>Practised</th><th>Clean</th><th>Right notes</th><th>Status</th></tr>${L.map(s => {
+const songRows = L => `<table><tr><th class="w-[38px]"></th><th>Song</th><th>Capo</th><th>Practised</th><th>Clean</th><th>Right notes</th><th>Status</th></tr>${L.map(s => {
   const LK = songKey(s, onPage(s));
   const t = s.takes[s.takes.length - 1];
-  return `<tr class="click" onclick="open_('${s.id}')"><td class="!pr-0">${favBtn(s)}</td><td><b>${esc(s.title)}</b>${hasWords(s) ? ` <span class="pill s2">${ic("book")}lyrics</span>` : (s.sheet || "").trim() ? ' <span class="pill s1">no lyrics yet</span>' : ""}<br><span class="dim">${esc(s.from)}${s.from ? " · " : ""}<span class="whitespace-nowrap">Sa ${NOTE[LK.sa % 12]}${LK.home ? ", " + capoTxt(LK).toLowerCase() : ""}</span></span></td><td>${agoTxt(s)}</td><td>${cleanN(s)}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`; }).join("")}</table>`;
+  return `<tr class="click" onclick="open_('${s.id}')"><td class="!pr-0">${favBtn(s)}</td><td><b>${esc(s.title)}</b>${hasWords(s) ? ` <span class="pill s2">${ic("book")}lyrics</span>` : (s.sheet || "").trim() ? ' <span class="pill s1">no lyrics yet</span>' : ""}<br><span class="dim">${esc(s.from)}${s.from ? " · " : ""}<span class="whitespace-nowrap">Sa ${NOTE[LK.sa % 12]}</span></span></td><td class="whitespace-nowrap">${!LK.home || LK.capo === null || LK.capo === undefined ? '<span class="dim">?</span>' : LK.capo ? `<b>Capo ${LK.capo}</b>` : '<b class="good">No capo</b>'}</td><td>${agoTxt(s)}</td><td>${cleanN(s)}</td><td>${t && t.inTune !== null ? t.inTune + "%" : "–"}</td><td>${pill(s)}</td></tr>`; }).join("")}</table>`;
 function vSetlist() {
   const sets = ["Warm", "Retro", "Party", "Punjabi", "Trending", "Requests"], F = favs(), hit = S.songs.filter(setMatch), by = songCmp[setO];
   const tools = `<div class="row mb-3"><input id="setQ" class="flex-[2] min-w-[160px]" placeholder="🔍 Search song or film" aria-label="Search song or film" value="${esc(setQ)}" oninput="setQ=this.value;setRefresh()"><select class="flex-1 min-w-[150px]" aria-label="Sort songs" onchange="setSort(this.value)">${SORTS.map(x => `<option value="${x[0]}" ${setO === x[0] ? "selected" : ""}>${x[1]}</option>`).join("")}</select><select class="flex-1 min-w-[130px]" aria-label="Show songs with status" onchange="setF=+this.value;render()"><option value="-1">All statuses</option>${STATUS.map((x, i) => `<option value="${i}" ${setF === i ? "selected" : ""}>${x}</option>`).join("")}</select></div>
   <div class="row mb-3"><button class="btn ${favOnly ? "" : "primary"}" aria-pressed="${!favOnly}" onclick="favOnly=false;render()">All songs · ${S.songs.length}</button><button class="btn ${favOnly ? "primary" : ""}" aria-pressed="${favOnly}" onclick="favOnly=true;render()">Favourites · ${F.length}</button></div>`;
-  const FL = F.filter(setMatch); if (by) FL.sort(by);
-  const favCard = `<div class="card !border-accent"><h2>My favourites <span class="dim font-normal text-[13px]">practise these daily</span></h2>${!F.length ? '<div class="dim">Press the star next to any song. It will stay here on top.</div>' : FL.length ? songRows(FL) : '<div class="dim">No favourite matches this search.</div>'}</div>`;
+  const FL = favList();
+  const favCard = `<div class="card !border-accent"><div class="row justify-between mb-2"><h2 class="m-0">My favourites <span class="dim font-normal text-[13px]">${by ? "practise these daily" : "no capo first"}</span></h2>${FL.length ? `<button class="btn primary" onclick="pqStart()">▶ Play all ${FL.length} in this order</button>` : ""}</div>${!F.length ? '<div class="dim">Press the star next to any song. It will stay here on top.</div>' : FL.length ? songRows(FL) : '<div class="dim">No favourite matches this search.</div>'}</div>`;
   if (favOnly) return tools + favCard;
   const none = hit.length ? "" : '<div class="card dim">No song found. Check spelling, or choose All statuses.</div>';
   const list = by ? (hit.length ? `<div class="card"><h2>All songs <span class="dim font-normal text-[13px]">${hit.length}</span></h2>${songRows([...hit].sort(by))}</div>` : "") : sets.map(set => {
