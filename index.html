@@ -431,7 +431,7 @@ function npGate(db) {
 }
 const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, twice: 0 });
 /* the part in brackets says what the tool measured, so a wrong decision can be found without guessing */
-const VER = "v53", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
+const VER = "v54", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
 const micWhy = () => `  [${VER} · sound now ${gNum(GT.db)} · video up to ${gNum(GT.bar)} · you ${gNum(GT.me)} · speaker delay ${GT.lag >= 0 ? GT.lag + " ms" : "not known"} · last check: ${GT.last || "none yet"}]`;
 const micNote = () => { const t = NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming."; return t ? t + micWhy() : ""; };
 function lsVolume() {
@@ -959,7 +959,7 @@ const fwLines = sheet => sheet.split("\n").map((l, i) => ({ i, k: isChordLine(l)
 function fwFind(L, heard, cur) {
   heard = heard.slice(-7); if (heard.length < 2) return -1; let best = -1, bs = 0;
   L.forEach((x, j) => { const pool = [...x.k]; let m = 0; heard.forEach(h => { const q = pool.indexOf(h); if (q >= 0) { m++; pool.splice(q, 1); } });
-    const near = cur < 0 ? j <= 2 : j >= cur - 1 && j <= cur + 3; if (m < (near ? 2 : 3) || m < Math.min(heard.length, x.k.length) * 0.5) return;
+    const near = cur < 0 ? j <= 2 : j >= cur - 1 && j <= cur + 3; if (m < (near ? 2 : 3) || m < Math.min(heard.length, x.k.length) * (near ? 0.34 : 0.5)) return;
     const sc = m + (j === cur + 1 ? 0.6 : j === cur ? 0.4 : near ? 0.2 : 0); if (sc > bs) { bs = sc; best = j; } });
   return best;
 }
@@ -968,12 +968,12 @@ function fwFind(L, heard, cur) {
 let ocrW = null; const ocrC = new Map();
 const ocrLib = () => window.Tesseract ? Promise.resolve() : new Promise((res, rej) => { const e = document.createElement("script"); e.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"; e.onload = res; e.onerror = rej; document.head.appendChild(e); });
 async function phRead(id) {
-  if (PH.id !== id || !PH.p.length) return []; const P = PH.p.slice(), U = PH.u.slice(), sig = "3:" + P.map(x => x.b.size).join("-"), c = ocrC.get(id); if (c && c.sig === sig) return c.L;
+  if (PH.id !== id || !PH.p.length) return []; const P = PH.p.slice(), U = PH.u.slice(), sig = "4:" + P.map(x => x.b.size).join("-"), c = ocrC.get(id); if (c && c.sig === sig) return c.L;
   let st = await recGet("ocr:" + id);
   if (!st || st.sig !== sig) {
     await ocrLib(); if (!ocrW) ocrW = await Tesseract.createWorker(["eng", "hin"]); const pages = [];
     for (let i = 0; i < P.length; i++) { const im = new Image(); im.src = U[i]; await im.decode(); const r = await ocrW.recognize(P[i].b), W = im.naturalWidth, H = im.naturalHeight;
-      pages.push((r.data.lines || []).filter(l => !isChordLine(l.text)).map(l => ({ k: fwKeys(l.text.replace(/\[[^\]]+\]/g, " ")), x0: l.bbox.x0 / W, x1: l.bbox.x1 / W, y0: l.bbox.y0 / H, y1: l.bbox.y1 / H })).filter(l => l.k.length >= 2 && l.k.join("").length >= 4)); }
+      pages.push((r.data.lines || []).filter(l => !isChordLine(l.text)).map(l => ({ k: fwKeys(l.text.replace(/\[[^\]]+\]/g, " ")), x0: l.bbox.x0 / W, x1: l.bbox.x1 / W, y0: l.bbox.y0 / H, y1: l.bbox.y1 / H })).filter(l => l.k.length >= 2 && l.k.join("").length >= 4 && l.k.filter(w => w.length < 2).length < l.k.length * 0.7)); }
     st = { sig, pages }; await recPut("ocr:" + id, st);
   }
   const L = st.pages.flatMap((pg, n) => pg.map(l => Object.assign({ pg: n }, l))); ocrC.set(id, { sig, L }); return L;
@@ -988,6 +988,7 @@ function fwPhotoPaint() {
   if (fw.at !== fw.cur) { fw.at = fw.cur; if (box.scrollHeight > box.clientHeight + 4) box.scrollTo({ top: Math.max(0, top - box.clientHeight * 0.35), behavior: "smooth" }); }
 }
 let fw = null;
+const fwOn = () => S.follow !== false;
 const fwCan = () => !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 let fwMsg = null;
 function fwSay(t, c) { fwMsg = [t, c]; const e = el("fwState"); if (e) { e.textContent = t; e.className = "text-[13px] " + (c || "dim"); } if (fw) fw.msg = [t, c]; }
@@ -999,18 +1000,18 @@ function fwPaint() {
   b.scrollTo({ top: Math.max(0, on.offsetTop - b.offsetTop - b.clientHeight * 0.35), behavior: "smooth" });
 }
 async function fwStart(s) {
-  fwStop(); if (!S.follow || !pa) return; const me = pa, typed = !!el("paSheet"), R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!typed && !el("paPhoto")) return;
+  fwStop(); if (!fwOn() || !pa) return; const me = pa, typed = !!el("paSheet"), R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!typed && !el("paPhoto")) return;
   if (!R) { fwSay("This browser cannot follow words. Use Chrome on a computer.", "warn"); return; }
   let lines; if (typed) lines = fwLines(s.sheet || ""); else { fwSay("Reading your lyrics photo. First time takes some seconds…"); try { lines = await phRead(s.id); } catch (e) { fwSay("Could not read the photo. Needs internet the first time. Page moves by speed.", "warn"); return; } if (pa !== me || fw) return; if (lines.length < 2) { fwSay("I could not find words in this photo. Page moves by speed.", "warn"); return; } }
   if (lines.length < 2) return;
-  const r = new R(); r.lang = "hi-IN"; r.continuous = true; r.interimResults = true; fw = { r, lines, cur: -1, n: 0, ph: !typed }; fwSay("Follow my words: listening… " + lines.length + " lines found.");
-  r.onresult = e => { if (!fw || fw.r !== r) return; let t = ""; for (let i = Math.max(0, e.results.length - 2); i < e.results.length; i++) t += " " + e.results[i][0].transcript; fw.n++; const j = fwFind(fw.lines, fwKeys(t), fw.cur); if (j >= 0 && j !== fw.cur) { fw.cur = j; fwSay("Follow my words: line " + (j + 1) + " of " + fw.lines.length, "good"); fwPaint(); } };
+  const r = new R(); r.lang = "hi-IN"; r.continuous = true; r.interimResults = true; fw = { r, lines, cur: -1, n: 0, ph: !typed }; fwSay("Follow my words: listening… " + lines.length + " lines found. No words heard yet.");
+  r.onresult = e => { if (!fw || fw.r !== r) return; let t = ""; for (let i = Math.max(0, e.results.length - 2); i < e.results.length; i++) t += " " + e.results[i][0].transcript; fw.n++; const j = fwFind(fw.lines, fwKeys(t), fw.cur); if (j >= 0 && j !== fw.cur) { fw.cur = j; fwSay("Follow my words: line " + (j + 1) + " of " + fw.lines.length, "good"); fwPaint(); } else if (fw.cur < 0 && fw.n > 3) fwSay("Follow my words: I hear words, no line matched yet. Sing the words clearly."); };
   r.onerror = e => { if (!fw || fw.r !== r) return; if (e.error === "not-allowed" || e.error === "service-not-allowed") { fwSay("Follow my words: browser blocked it. Page moves by speed instead.", "warn"); fw.dead = true; } else if (e.error === "network") fwSay("Follow my words: needs internet. Page moves by speed instead.", "warn"); };
   r.onend = () => { if (fw && fw.r === r && pa && !fw.dead) try { r.start(); } catch (e) {} };
   try { r.start(); } catch (e) { fwSay("Follow my words could not start.", "warn"); }
 }
 function fwStop() { const mk = el("fwMark"); if (mk) mk.remove(); if (!fw) return; const r = fw.r; fw = null; r.onend = r.onresult = r.onerror = null; try { r.stop(); } catch (e) {} }
-window.fwToggle = () => { S.follow = !S.follow; save(); if (S.follow) { toast(fwCan() ? "Follow my words is on. Chrome sends your voice to Google to turn it into text." : "This browser cannot follow words. Use Chrome on a computer."); if (pa) fwStart(cur()); } else { fwStop(); toast("Follow my words is off. Page moves by speed."); } render(); };
+window.fwToggle = () => { S.follow = !fwOn(); save(); if (fwOn()) { toast(fwCan() ? "Follow my words is on. Chrome sends your voice to Google to turn it into text." : "This browser cannot follow words. Use Chrome on a computer."); if (pa) fwStart(cur()); } else { fwStop(); toast("Follow my words is off. Page moves by speed."); } render(); };
 const songChords = s => { const cl = chordList(s.sheet); return s.simple === false ? cl : [...new Set(cl.map(simp))]; };
 /* ---------- scale of each song for the user's voice: home chord of the sheet + capo = Sa, tanpura plays that Sa ---------- */
 /* home chord on the user's printed pages, read from the pages. "?" = not sure. */
@@ -1910,7 +1911,7 @@ async function fitPaint() {
 let fitT = null; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(() => { if (view !== "song" || !S) return; if (wideScr() !== document.body.classList.contains("fit") && PHK.has(openSong) && !(document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName))) render(); else fitPaint(); }, 150); });
 const phImgs = () => PH.u.map((u, i) => `<img src="${u}" alt="Your lyrics photo" class="block w-full max-w-[1000px] mx-auto">`).join("");
 const phTools = () => `<div class="row mt-2">${PH.u.map((_, i) => `<span class="row !gap-1"><button class="btn sm" onclick="phBig(${i})">Full screen${PH.u.length > 1 ? " " + (i + 1) : ""}</button><button class="btn sm" onclick="phTurn(${i})">Turn</button><button class="btn sm" onclick="phDel(${i})">Remove</button></span>`).join("")}${phAddBtn("Add photo")}</div>`;
-const fwRow = () => `<div class="row mt-2"><button class="btn sm ${S.follow ? "primary" : ""}" aria-pressed="${!!S.follow}" onclick="fwToggle()">Follow my words: ${S.follow ? "on" : "off"}</button><span id="fwState" class="text-[13px] ${pa && fwMsg && S.follow ? fwMsg[1] || "dim" : "dim"}">${!S.follow ? "Off: page moves by speed." : pa && fwMsg ? esc(fwMsg[0]) : "Line you sing gets marked. Chrome sends your voice to Google for this."}</span></div>`;
+const fwRow = () => `<div class="row mt-2"><button class="btn sm ${fwOn() ? "primary" : ""}" aria-pressed="${fwOn()}" onclick="fwToggle()">Follow my words: ${fwOn() ? "on" : "off"}</button><span id="fwState" class="text-[13px] ${pa && fwMsg && fwOn() ? fwMsg[1] || "dim" : "dim"}">${!fwOn() ? "Off: page moves by speed." : pa && fwMsg ? esc(fwMsg[0]) : "Line you sing gets marked. Chrome sends your voice to Google for this."}</span></div>`;
 function fitCard(s, hasPh, rec) {
   const FK = songKey(s, true);
   return `<div class="card !p-1.5 !mb-3" id="fitCard"><div class="row justify-between px-1"><div class="row min-w-0"><button class="btn sm" onclick="backList()">← Songs</button>${favBtn(s)}<b class="text-lg">${esc(s.title)}</b><span class="dim text-[13px]">${esc(s.from)}</span></div>
