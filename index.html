@@ -143,7 +143,7 @@ h2 > .ic, summary > .ic { color: rgb(var(--c-accent)); }
     <div class="dim text-xs px-1">Sounds: harmonium, tanpura and tabla are real recordings from Freesound (by cabled_mess, iluppai, mmiron; public domain). Flute, piano, sitar: soundfont-player with MusyngKite samples. Voice pitch: SwiftF0 by Lars Nieradzik (MIT).</div>
   </aside>
 </div>
-<script src="coach.js?v=35"></script>
+<script src="coach.js?v=36"></script>
 <script>
 "use strict";
 /* ---------- data ---------- */
@@ -250,6 +250,7 @@ function mergeState(a, b) {
   out.sref = {}; new Set([...Object.keys(a.sref || {}), ...Object.keys(b.sref || {})]).forEach(id => { const x = (a.sref || {})[id], y = (b.sref || {})[id]; if (!x || !y) { out.sref[id] = x || y; return; } const f = (u, v) => (u || []).map((q, k) => q !== null && q !== undefined ? q : ((v || [])[k] !== undefined ? v[k] : null)); out.sref[id] = { dur: x.dur || y.dur, n: f(x.n, y.n), c: f(x.c, y.c) }; });
   if (a.lsAt || b.lsAt) { out.lsAt = { ...(a.lsAt || {}) }; Object.entries(b.lsAt || {}).forEach(([k, p]) => { if (!out.lsAt[k] || p.at > out.lsAt[k].at) out.lsAt[k] = p; }); }
   if (a.fix || b.fix) out.fix = [...new Set([...(a.fix || []), ...(b.fix || [])].map(f => f.id))].map(id => { const p = (a.fix || []).find(f => f.id === id), q = (b.fix || []).find(f => f.id === id); return !p ? q : !q ? p : (p.fixed || 0) > (q.fixed || 0) || (p.fixed === q.fixed && p.tries >= q.tries) ? p : q; }).sort((x, y) => x.at - y.at).slice(-80);
+  { const p = a.reelsCut, q = b.reelsCut; if (p || q) out.reelsCut = !p ? q : !q ? p : p.set >= q.set ? p : q; }
   oldKey(out); out.mod = Math.max(a.mod || 0, b.mod || 0); return out;
 }
 const syShow = t => { const e = el("saveState"); if (e) e.textContent = t; const m = el("syncMsg"); if (m) m.textContent = t; };
@@ -431,7 +432,7 @@ function npGate(db) {
 }
 const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, twice: 0 });
 /* the part in brackets says what the tool measured, so a wrong decision can be found without guessing */
-const VER = "v57", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
+const VER = "v58", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
 const micWhy = () => `  [${VER} · sound now ${gNum(GT.db)} · video up to ${gNum(GT.bar)} · you ${gNum(GT.me)} · speaker delay ${GT.lag >= 0 ? GT.lag + " ms" : "not known"} · last check: ${GT.last || "none yet"}]`;
 const micNote = () => { const t = NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming."; return t ? t + micWhy() : ""; };
 function lsVolume() {
@@ -1465,6 +1466,10 @@ function dayStats(d) {
   return { m: dayMin(d), rs: av(r.map(q => q.score)), n: pl.length, ch: av(pl.map(q => q.chord)), ky: av(pl.map(q => q.key)) };
 }
 function dayPts(d) { const q = dayStats(d), c = lastCheck(d), part = (v, t) => v === null || v === undefined ? 0 : Math.min(1, v / t); return Math.round(40 * Math.min(1, q.m / DAYMIN) + 30 * part(c ? c.inTune : null, 70) + 10 * part(q.rs, 70) + 10 * part(q.ch, 70) + 10 * part(q.ky, 80)); }
+/* Reels takes made before S.reelsCut.at were only testing: they stay saved but no score, tier or level uses them. on = false counts them again. */
+const cutOn = () => !!(S.reelsCut && S.reelsCut.on);
+const rPlays = r => (r.plays || []).filter(p => !cutOn() || +String(p.k || "v0").slice(1) > S.reelsCut.at);
+window.reelsCutSet = on => { const n = Date.now(); S.reelsCut = { on, at: on ? n : (S.reelsCut || {}).at || 0, set: n }; lvC.at = 0; save(); render(); toast(on ? "Old reels scores are left out. Still saved." : "Old reels scores count again."); };
 /* Every session of one day, with one score each: voice and guitar together. */
 const lesName = v => v === "class" ? "Jacobs class" : (coVids().find(L => L[0] === v) || [0, "Lesson video"])[1];
 function daySess(d) {
@@ -1473,7 +1478,7 @@ function daySess(d) {
   (S.lessons || []).filter(x => x.d === d).forEach(x => out.push({ id: "L" + x.v, name: lesName(x.v), sec: x.sec || 0, acc: lesA(x) }));
   S.drills.filter(x => x.d === d && x.kind === "riyaz").forEach(x => out.push({ id: "riyaz", name: "Sa Re Ga", sec: x.sec || 300, acc: x.score }));
   S.songs.forEach(g => (g.plays || []).filter(q => q.d === d).forEach(q => out.push({ id: "S" + g.id, name: g.title, sec: q.sec || 0, acc: av([q.chord, q.key]) })));
-  (S.reels || []).forEach(r => (r.plays || []).filter(q => q.d === d).forEach(q => out.push({ id: "R" + r.id, name: r.title, sec: q.sec || 0, acc: q.acc ?? null })));
+  (S.reels || []).forEach(r => rPlays(r).filter(q => q.d === d).forEach(q => out.push({ id: "R" + r.id, name: r.title, sec: q.sec || 0, acc: q.acc ?? null })));
   return out;
 }
 /* one number from many sessions: a longer session counts more. Every scored session counts for at least 1 minute. */
@@ -1512,7 +1517,7 @@ function accBreak(d) {
 const whyLine = () => `<div class="text-accent font-semibold">${esc(S.why || "Warm low voice. Old songs made new.")} <span class="dim font-normal">· Stage ${S.gigs.length + 1} of 40</span></div>`;
 let resCard = null;
 function showScore(title, score, note, fixes, line) { resCard = { title, score, note, fixes: fixes || [] }; lvC.at = 0; if (fixes && S.sayEnd) coTell(score, resCard.fixes, line); render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
-const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); if (k === "reels") { const a = (S.reels || []).flatMap(r => (r.plays || []).filter(p => p.d === d && p.acc !== null && p.acc !== undefined).map(p => p.acc)); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } if (k === "voice") { const a = (S.lessons || []).filter(x => x.d === d && x.m && x.acc !== null).map(x => x.acc); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
+const stepAcc = (d, k) => { const q = dayStats(d), c = lastCheck(d), v = [q.ch, q.ky].filter(x => x !== null); if (k === "reels") { const a = (S.reels || []).flatMap(r => rPlays(r).filter(p => p.d === d && p.acc !== null && p.acc !== undefined).map(p => p.acc)); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } if (k === "voice") { const a = (S.lessons || []).filter(x => x.d === d && x.m && x.acc !== null).map(x => x.acc); return a.length ? Math.round(a.reduce((m, n) => m + n, 0) / a.length) : null; } return k === "check" ? (c ? c.inTune : null) : k === "riyaz" ? q.rs : k === "songs" ? (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null) : undefined; };
 function stepMeter(d, k) {
   const b = BLOCKS.find(q => q[0] === k), sec = blockSec(d, k), pct = Math.min(100, sec / (b[2] * 60) * 100), acc = stepAcc(d, k), run = (bt && bt.key === k) || (k === "riyaz" && rz);
   return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5"><div class="basis-full sm:basis-0 sm:flex-1 h-2.5 rounded-full bg-panel2 overflow-hidden"><div class="h-full rounded-full ${pct >= 100 ? "bg-good" : "bg-accent"}" style="width:${pct}%"></div></div>
@@ -2483,7 +2488,7 @@ function kindSess(d, k) {
   if (k === "songs") return S.songs.flatMap(g => (g.plays || []).filter(q => q.d === d).map(q => ({ name: g.title, sec: q.sec || 0, acc: q.key ?? null, g: q.chord ?? null })));
   const c = { riyaz: x => x.id === "riyaz", voice: x => x.id[0] === "L", reels: x => x.id[0] === "R" }[k]; return daySess(d).filter(c || (() => true));
 }
-const kindSec = (d, k) => k === "all" ? BLOCKS.reduce((a, b) => a + blockSec(d, b[0]), 0) : blockSec(d, k);
+const kindSec = (d, k) => k === "all" ? BLOCKS.reduce((a, b) => a + blockSec(d, b[0]), 0) : k === "reels" && cutOn() && d < new Date(S.reelsCut.at).toLocaleDateString("en-CA") ? 0 : blockSec(d, k);
 const pracDays = () => [...new Set([...Object.keys(S.days), today(), ...(S.lessons || []).map(x => x.d), ...S.songs.flatMap(g => (g.plays || []).map(q => q.d))])].filter(d => d <= today()).sort();
 /* now = last 7 scored days of this kind. top = best such number so far (3 scored days or more), so a tier does not fall. */
 function kindLevel(k) {
@@ -2514,7 +2519,7 @@ function kindPage(k) {
   const v = kindLevel(k), nx = v.top === null ? null : CO_LV.find(l => l[0] > v.top), t = today(), L = [...Array(30)].map((_, i) => addDays(t, -i)).map(d => { const q = kindSess(d, k); return { d, m: Math.round(kindSec(d, k) / 60), a: wAvg(q), g: k === "songs" ? wAvg(q.map(x => ({ acc: x.g, sec: x.sec }))) : null, n: q.length }; }).filter(x => x.m || x.n), goal = BLOCKS.find(b => b[0] === k)[2];
   return `<div class="card !border-accent"><h2>${PF.find(x => x[0] === k)[1]}: time</h2>${timeRow(k)}<div class="dim text-[13px] mt-2">Goal: ${goal} minutes a day. Practised on ${kindTime(k).days} days.</div></div>
     <div class="card"><h2>Your tier here${k === "songs" ? ", voice only" : ""}</h2>${v.top === null ? '<div class="dim">No score yet. Practise once and it shows here.</div>' : `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${pfBox("TIER", coLv(v.top), "text-accent")}${pfBox("BEST", v.top + "%", accCls(v.top))}${pfBox("NOW", v.now + "%", accCls(v.now))}${v.g === null ? "" : pfBox("GUITAR CHORDS", v.g + "%", accCls(v.g))}</div><div class="mt-2">${nx ? `${nx[0] - v.top} more to reach <b>${nx[1]}</b> (${nx[0]}%).` : "Top tier reached."}</div>`}</div>
-    ${k === "riyaz" ? whyHard() : ""}<div class="card"><h2>Day by day</h2>${L.length ? `<table><tr><th>Date</th><th>Time</th><th>${k === "songs" ? "Voice" : "Score"}</th>${k === "songs" ? "<th>Guitar</th>" : ""}<th>Sessions</th></tr>${L.map(x => `<tr><td>${x.d.slice(5)}</td><td><b class="${x.m >= goal ? "good" : ""}">${fmtH(x.m)}</b></td><td><b class="${accCls(x.a)}">${x.a === null ? "–" : x.a + "%"}</b></td>${k === "songs" ? `<td>${x.g === null ? "–" : x.g + "%"}</td>` : ""}<td>${x.n || "–"}</td></tr>`).join("")}</table>` : '<div class="dim">Nothing in last 30 days.</div>'}</div>`;
+    ${k === "reels" && (cutOn() || (S.reels || []).some(r => (r.plays || []).length)) ? `<div class="card"><div class="row justify-between"><span>${cutOn() ? "Old reels takes were testing. They are saved but not counted." : "Were these takes only testing?"}</span><button class="btn sm" onclick="reelsCutSet(${!cutOn()})">${cutOn() ? "Count them again" : "Leave them out"}</button></div></div>` : ""}${k === "riyaz" ? whyHard() : ""}<div class="card"><h2>Day by day</h2>${L.length ? `<table><tr><th>Date</th><th>Time</th><th>${k === "songs" ? "Voice" : "Score"}</th>${k === "songs" ? "<th>Guitar</th>" : ""}<th>Sessions</th></tr>${L.map(x => `<tr><td>${x.d.slice(5)}</td><td><b class="${x.m >= goal ? "good" : ""}">${fmtH(x.m)}</b></td><td><b class="${accCls(x.a)}">${x.a === null ? "–" : x.a + "%"}</b></td>${k === "songs" ? `<td>${x.g === null ? "–" : x.g + "%"}</td>` : ""}<td>${x.n || "–"}</td></tr>`).join("")}</table>` : '<div class="dim">Nothing in last 30 days.</div>'}</div>`;
 }
 function vProgress() {
   if (pf !== "all") return pfBar() + kindPage(pf);
