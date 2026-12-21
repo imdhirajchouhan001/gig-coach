@@ -431,7 +431,7 @@ function npGate(db) {
 }
 const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, twice: 0 });
 /* the part in brackets says what the tool measured, so a wrong decision can be found without guessing */
-const VER = "v55", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
+const VER = "v56", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
 const micWhy = () => `  [${VER} · sound now ${gNum(GT.db)} · video up to ${gNum(GT.bar)} · you ${gNum(GT.me)} · speaker delay ${GT.lag >= 0 ? GT.lag + " ms" : "not known"} · last check: ${GT.last || "none yet"}]`;
 const micNote = () => { const t = NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming."; return t ? t + micWhy() : ""; };
 function lsVolume() {
@@ -955,13 +955,30 @@ function fwKey(w) {
 const fwKeys = t => t.split(/\s+/).map(fwKey).filter(Boolean);
 /* lines of the sheet that have words: i = line number in the sheet */
 const fwLines = sheet => sheet.split("\n").map((l, i) => ({ i, k: isChordLine(l) ? [] : fwKeys(l.replace(/\[[^\]]+\]/g, " ")) })).filter(x => x.k.length);
-/* which line do the last heard words belong to. Lines near the one you are on win; a far jump needs 3 matching words. -1 = not sure. */
-function fwFind(L, heard, cur) {
-  heard = heard.slice(-7); if (heard.length < 2) return -1; let best = -1, bs = 0;
-  L.forEach((x, j) => { const pool = [...x.k]; let m = 0; heard.forEach(h => { const q = pool.indexOf(h); if (q >= 0) { m++; pool.splice(q, 1); } });
-    const near = cur < 0 ? j <= 2 : j >= cur - 1 && j <= cur + 3; if (m < (near ? 2 : 3) || m < Math.min(heard.length, x.k.length) * (near ? 0.34 : 0.5)) return;
-    const sc = m + (j === cur + 1 ? 0.6 : j === cur ? 0.4 : near ? 0.2 : 0); if (sc > bs) { bs = sc; best = j; } });
-  return best;
+/* Where in the song are you. The song is one long row of words, and your place in it only moves along that row, so a line that comes
+   twice is never mixed up: the copy nearest to your place wins. A far jump happens only when the heard words fit one place in the song and no other. */
+const fwWords = L => L.flatMap((x, j) => x.k.map(k => ({ k, j })));
+function fwSim(a, b) {
+  if (a === b) return a.length > 1 ? 1 : 0.4; if (Math.min(a.length, b.length) < 2 || Math.max(a.length, b.length) < 3 || Math.abs(a.length - b.length) > 1) return 0;
+  let i = 0, x = a.length - 1, y = b.length - 1; while (i <= x && i <= y && a[i] === b[i]) i++; while (x >= i && y >= i && a[x] === b[y]) { x--; y--; } return x - i < 1 && y - i < 1 ? 0.6 : 0;
+}
+/* best fit of heard words h inside W[lo..hi). pen(start) = cost of starting there. Gives every end point its best score. */
+function fwFit(W, h, lo, hi, pen) {
+  const n = hi - lo, out = []; let prev = null;
+  for (let i = 0; i < h.length; i++) { const row = []; for (let c = 0; c < n; c++) {
+    const v = fwSim(h[i], W[lo + c].k); let q = null;
+    if (v) { q = { sc: v - pen(lo + c), m: v, st: lo + c }; const d = prev && c ? prev[c - 1] : null; if (d && d.sc + v > q.sc) q = { sc: d.sc + v, m: d.m + v, st: d.st }; if (q.sc > 0 || v) out.push({ sc: q.sc, m: q.m, st: q.st, end: lo + c }); }
+    const up = prev && prev[c], lf = c ? row[c - 1] : null;
+    if (up && (!q || up.sc - 0.15 > q.sc)) q = { sc: up.sc - 0.15, m: up.m, st: up.st }; if (lf && (!q || lf.sc - 0.25 > q.sc)) q = { sc: lf.sc - 0.25, m: lf.m, st: lf.st };
+    row.push(q); } prev = row; }
+  return out;
+}
+/* base = next word you should sing. Returns the word you are on now, or -1 when not sure. */
+function fwPlace(W, h, base) {
+  if (!h.length || !W.length) return -1; const top = o => o.reduce((x, y) => !x || y.sc > x.sc + 1e-6 || (Math.abs(y.sc - x.sc) < 1e-6 && Math.abs(y.end - base) < Math.abs(x.end - base)) ? y : x, null);
+  const near = top(fwFit(W, h, Math.max(0, base - 10), Math.min(W.length, base + Math.round(h.length * 1.5) + 14), i => i >= base ? 0.12 * (i - base) : 0.8 + 0.12 * (base - i))), ok = near && near.m >= 1.6 && near.sc > 0.5 && near.m >= h.length * 0.3 ? near : null;
+  const t = h.slice(-10); if (t.length >= 4) { const all = fwFit(W, t, 0, W.length, () => 0), far = top(all); if (far && far.m >= 3 && far.m >= t.length * 0.55 && (!ok || far.sc > ok.sc + 2.5)) { const two = top(all.filter(o => o.end < far.st || o.st > far.end)); if (!two || two.sc < far.sc - 1.5) return far.end; } }
+  return ok ? ok.end : -1;
 }
 /* Lyrics photo: the tool reads the photo on this device (the photo is not sent anywhere) and keeps, for each line, where it is on the page
    and the main consonants of its words. The words themselves are not stored. First read of a song takes some seconds; after that it is instant. */
@@ -979,7 +996,7 @@ async function phRead(id) {
   const L = st.pages.flatMap((pg, n) => pg.map(l => Object.assign({ pg: n }, l))); ocrC.set(id, { sig, L }); return L;
 }
 function fwPhotoPaint() {
-  const box = el("paPhoto"); if (!box || fw.cur < 0) return; const l = fw.lines[fw.cur], u = PH.u[l.pg], yc = (l.y0 + l.y1) / 2;
+  const fw = fwSee(), box = el("paPhoto"); if (!box || !fw || fw.cur < 0) return; if (fw.box !== box) { fw.box = box; fw.at = -1; } const l = fw.lines[fw.cur], u = PH.u[l.pg], yc = (l.y0 + l.y1) / 2;
   const im = [...box.querySelectorAll("img")].filter(x => x.src === u).find(x => { const pe = x.parentElement; if (pe === box || !pe.classList.contains("overflow-hidden")) return true; const r = x.getBoundingClientRect(), pr = pe.getBoundingClientRect(), y = r.top + yc * r.height; return y >= pr.top && y <= pr.bottom; }); if (!im) return;
   const r = im.getBoundingClientRect(), br = box.getBoundingClientRect(); let mk = el("fwMark");
   if (!mk || mk.parentElement !== box) { mk = document.createElement("div"); mk.id = "fwMark"; mk.style.cssText = "position:absolute;pointer-events:none;border-radius:6px;background:rgb(var(--c-accent) / .28);outline:2px solid rgb(var(--c-accent) / .85);transition:top .2s,left .2s"; box.style.position = "relative"; box.appendChild(mk); }
@@ -987,13 +1004,16 @@ function fwPhotoPaint() {
   mk.style.top = top + "px"; mk.style.left = left + "px"; mk.style.width = (l.x1 - l.x0) * r.width + 12 + "px"; mk.style.height = (l.y1 - l.y0) * r.height + 8 + "px";
   if (fw.at !== fw.cur) { fw.at = fw.cur; if (box.scrollHeight > box.clientHeight + 4) box.scrollTo({ top: Math.max(0, top - box.clientHeight * 0.35), behavior: "smooth" }); }
 }
-let fw = null;
+let fw = null, fwIdle = null;
+/* place in each song, kept while the song stays open: stop and record again goes on from the same line */
+let fwPos = {};
+const fwSee = () => fw || (fwIdle && fwIdle.id === openSong ? fwIdle : null);
 const fwOn = () => S.follow !== false;
 const fwCan = () => !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 let fwMsg = null;
 function fwSay(t, c) { fwMsg = [t, c]; const e = el("fwState"); if (e) { e.textContent = t; e.className = "text-[13px] " + (c || "dim"); } if (fw) fw.msg = [t, c]; }
 function fwPaint() {
-  if (fw && fw.ph) { if (fw.msg) { const e = el("fwState"); if (e && e.textContent !== fw.msg[0]) { e.textContent = fw.msg[0]; e.className = "text-[13px] " + (fw.msg[1] || "dim"); } } fwPhotoPaint(); return; }
+  const fw = fwSee(); if (fw && fw.ph) { if (fw.msg) { const e = el("fwState"); if (e && e.textContent !== fw.msg[0]) { e.textContent = fw.msg[0]; e.className = "text-[13px] " + (fw.msg[1] || "dim"); } } fwPhotoPaint(); return; }
   const b = el("paSheet"); if (!b || !fw) return; if (fw.msg) { const e = el("fwState"); if (e && e.textContent !== fw.msg[0]) { e.textContent = fw.msg[0]; e.className = "text-[13px] " + (fw.msg[1] || "dim"); } }
   if (fw.cur < 0) return; const ln = fw.lines[fw.cur].i, on = b.querySelector('[data-ln="' + ln + '"]'); if (!on || on.dataset.on) return;
   b.querySelectorAll("[data-on]").forEach(x => { x.style.background = ""; delete x.dataset.on; }); on.dataset.on = 1; on.style.background = "rgb(var(--c-accent) / .35)";
@@ -1004,13 +1024,44 @@ async function fwStart(s) {
   if (!R) { fwSay("This browser cannot follow words. Use Chrome on a computer.", "warn"); return; }
   let lines; if (typed) lines = fwLines(s.sheet || ""); else { fwSay("Reading your lyrics photo. First time takes some seconds…"); try { lines = await phRead(s.id); } catch (e) { fwSay("Could not read the photo. Needs internet the first time. Page moves by speed.", "warn"); return; } if (pa !== me || fw) return; if (lines.length < 2) { fwSay("I could not find words in this photo. Page moves by speed.", "warn"); return; } }
   if (lines.length < 2) return;
-  const r = new R(); r.lang = "hi-IN"; r.continuous = true; r.interimResults = true; fw = { r, lines, cur: -1, n: 0, ph: !typed }; fwSay("Follow my words: listening… " + lines.length + " lines found. No words heard yet.");
-  r.onresult = e => { if (!fw || fw.r !== r) return; let t = ""; for (let i = Math.max(0, e.results.length - 2); i < e.results.length; i++) t += " " + e.results[i][0].transcript; fw.n++; const j = fwFind(fw.lines, fwKeys(t), fw.cur); if (j >= 0 && j !== fw.cur) { fw.cur = j; fwSay("Follow my words: line " + (j + 1) + " of " + fw.lines.length, "good"); fwPaint(); } else if (fw.cur < 0 && fw.n > 3) fwSay("Follow my words: I hear words, no line matched yet. Sing the words clearly."); };
+  const r = new R(), W = fwWords(lines), old = fwPos[s.id]; r.lang = "hi-IN"; r.continuous = true; r.interimResults = true;
+  fwIdle = null; fw = { r, id: s.id, lines, W, base: old ? old.base : 0, cur: old ? old.cur : -1, tmp: -1, fin: 0, miss: [], n: 0, ph: !typed };
+  fwSay(old ? "Goes on from line " + (old.cur + 1) + " of " + lines.length + ". Sing, or tap another line." : "Follow my words: listening… " + lines.length + " lines found. Tap a line to start there."); if (old) fwPaint();
+  const at = e => { if (e < 0) return; const j = fw.W[e].j; if (j !== fw.cur) { fw.cur = j; fwPaint(); } fwSay("Follow my words: line " + (j + 1) + " of " + fw.lines.length, "good"); };
+  const keep = e => { if (e >= 0) fw.base = e + 1; fw.tmp = -1; if (fw.cur >= 0) fwPos[fw.id] = { base: fw.base, cur: fw.cur }; };
+  r.onstart = () => { if (fw && fw.r === r) { fw.fin = 0; fw.tmp = -1; fw.cut = false; } };
+  r.onresult = e => { if (!fw || fw.r !== r || fw.cut) return; fw.n++; let t = "";
+    for (let i = fw.fin; i < e.results.length; i++) { const q = e.results[i]; if (q.isFinal && !t) { const k = fw.miss.concat(fwKeys(q[0].transcript)), w = fwPlace(fw.W, k, fw.base); at(w); keep(w); fw.miss = w >= 0 ? [] : k.slice(-8); fw.fin = i + 1; } else t += " " + q[0].transcript; }
+    if (t) { const w = fwPlace(fw.W, fw.miss.concat(fwKeys(t)), fw.base); if (w >= 0) fw.tmp = w; at(w); }
+    if (fw.cur < 0 && fw.n > 3) fwSay("Follow my words: I hear words, no line matched yet. Tap the line you are on."); };
   r.onerror = e => { if (!fw || fw.r !== r) return; if (e.error === "not-allowed" || e.error === "service-not-allowed") { fwSay("Follow my words: browser blocked it. Page moves by speed instead.", "warn"); fw.dead = true; } else if (e.error === "network") fwSay("Follow my words: needs internet. Page moves by speed instead.", "warn"); };
-  r.onend = () => { if (fw && fw.r === r && pa && !fw.dead) try { r.start(); } catch (e) {} };
+  r.onend = () => { if (fw && fw.r === r) { if (!fw.cut) keep(fw.tmp); if (pa && !fw.dead) try { r.start(); } catch (e) {} } };
   try { r.start(); } catch (e) { fwSay("Follow my words could not start.", "warn"); }
 }
-function fwStop() { const mk = el("fwMark"); if (mk) mk.remove(); if (!fw) return; const r = fw.r; fw = null; r.onend = r.onresult = r.onerror = null; try { r.stop(); } catch (e) {} }
+/* you tell the tool where you are: the place moves to that line, and words heard before the tap are thrown away */
+function fwJump(j) {
+  const f = fwSee(); if (!f || !f.lines[j]) return; const base = f.W.findIndex(w => w.j === j); fwPos[f.id] = { base, cur: j }; f.cur = j; f.base = base; f.tmp = -1;
+  if (fw) { fw.cut = true; fw.miss = []; try { fw.r.abort(); } catch (e) {} fwSay("You are on line " + (j + 1) + " of " + fw.lines.length + ". Sing on.", "good"); } else toast("Line " + (j + 1) + ". Next recording starts here."); fwPaint();
+}
+async function fwTap(ev) {
+  if (view !== "song" || !fwOn()) return; const s = cur(), ln = ev.target.closest && ev.target.closest("#paSheet [data-ln]"), box = ev.target.closest && ev.target.closest("#paPhoto"); if (!s || (!ln && !box)) return; if (box && !pa && !box.dataset.fit) return;
+  const im = box && [...box.querySelectorAll("img")].find(i => { const r = (i.parentElement.classList.contains("overflow-hidden") ? i.parentElement : i).getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom; }); if (box && !im) return;
+  const pg = im ? PH.u.indexOf(im.src) : -1, r = im && im.getBoundingClientRect(), y = im ? (ev.clientY - r.top) / r.height : 0;
+  if (!fwSee()) { let lines = []; try { lines = ln ? fwLines(s.sheet || "") : await phRead(s.id); } catch (e) {} if (cur() !== s || lines.length < 2) return; if (!fw) fwIdle = { id: s.id, lines, W: fwWords(lines), cur: -1, ph: !ln }; }
+  const L = fwSee().lines; let best = -1, bd = 1e9; L.forEach((l, j) => { const d = ln ? (l.i === +ln.dataset.ln ? 0 : 1e9) : l.pg !== pg ? 1e9 : Math.abs((l.y0 + l.y1) / 2 - y); if (d < bd) { bd = d; best = j; } }); if (best >= 0) fwJump(best);
+}
+document.addEventListener("click", fwTap);
+/* saves the recording that runs now (30 seconds or more) and says its score */
+function paKeep() { if (!pa) return; paStop(); const c = resCard; resCard = null; coHush(); if (c && c.score !== null) toast("Saved: " + c.score + "%"); }
+window.songAgain = () => { const s = cur(); if (!s) return; paKeep(); resCard = null; delete fwPos[s.id]; fwIdle = null; render(); paStart(); };
+/* the song after this one: from Play all when it runs, else your favourites in their order, else all songs with words */
+function nextSong() {
+  if (pq) return S.songs.find(g => g.id === pq.ids[pq.i + 1]) || null; const s = cur(); if (!s) return null; let L = favs().sort(songCmp[setO] || songCmp.capo); if (!L.includes(s)) L = S.songs.filter(hasWords).sort(songCmp[setO] || songCmp.capo);
+  const i = L.indexOf(s); return i >= 0 && L.length > 1 ? L[(i + 1) % L.length] : null;
+}
+window.songNext = () => { const n = nextSong(); paKeep(); if (pq) pqNext(); else if (n) open_(n.id); };
+const songBtns = () => { const n = nextSong(); return `<button class="btn" onclick="songAgain()">↺ Start again</button>${n || pq ? `<button class="btn max-w-[260px] truncate" onclick="songNext()" title="${n ? esc(n.title) : "Finish favourites"}">${n ? "Next: " + esc(n.title) + " ›" : "Finish favourites"}</button>` : ""}`; };
+function fwStop() { const mk = el("fwMark"); if (mk) mk.remove(); if (!fw) return; const r = fw.r; if (fw.cur >= 0) { const b = fw.tmp >= 0 ? fw.tmp + 1 : fw.base; if (fw.cur >= fw.lines.length - 2) delete fwPos[fw.id]; else fwPos[fw.id] = { base: b, cur: fw.cur }; } fw = null; r.onstart = r.onend = r.onresult = r.onerror = null; try { r.stop(); } catch (e) {} }
 window.fwToggle = () => { S.follow = !fwOn(); save(); if (fwOn()) { toast(fwCan() ? "Follow my words is on. Chrome sends your voice to Google to turn it into text." : "This browser cannot follow words. Use Chrome on a computer."); if (pa) fwStart(cur()); } else { fwStop(); toast("Follow my words is off. Page moves by speed."); } render(); };
 const songChords = s => { const cl = chordList(s.sheet); return s.simple === false ? cl : [...new Set(cl.map(simp))]; };
 /* ---------- scale of each song for the user's voice: home chord of the sheet + capo = Sa, tanpura plays that Sa ---------- */
@@ -1281,7 +1332,7 @@ window.paStart = async () => {
   pa = { t0: Date.now(), sound, capo: K.capo || 0, cap0: K.capo || 0, scale, got: {}, win: [], held: 0, good: 0, now: null, pcs: new Set([...scale, ...sound.flatMap(chordPcs)]), cf: 0, ch: 0, heard: "–", frames: [], chunks: [], speed: pa_speed, nt: 0, nh: 0, tr: [], pos: [] };
   try { pa.rec = new MediaRecorder(micStream); pa.rec.ondataavailable = e => pa && pa.chunks.push(e.data); pa.rec.start(1000); } catch (e) { pa.rec = null; }
   pa.t = setInterval(paTick, 200); render();
-  const box = el("paSheet") || el("paPhoto"); if (box) box.scrollTop = 0; paGlide(); fwStart(s);
+  const box = el("paSheet") || el("paPhoto"); if (box && !(fwOn() && fwPos[s.id])) box.scrollTop = 0; paGlide(); fwStart(s);
 };
 let pa_speed = +(localStorage.getItem("gigspd") ?? 4);
 /* page speed for one song: 4 = whole page passes in 3.5 minutes. Kept for each song. */
@@ -1691,7 +1742,7 @@ function render() {
 const leave = () => { resCard = null; clearTimeout(coNextT); coHush(); coRunIds = []; svClose(); if (ls) { lsCommit(); capStop(); ls = null; lsPlayer = null; } if (vc) { clearInterval(vc.t); if (vc.rec) try { vc.rec.stop(); } catch (e) {} if (vc.drone && drone) droneToggle(); vc = null; } if (pa) { fwStop(); clearInterval(pa.t); if (pa.rec) try { pa.rec.stop(); } catch (e) {} pa = null; } if (cc) { clearInterval(cc.t); cc = null; } if (capture) capture = null; if (rz) rzStop(); };
 window.go = v => { leave(); view = v; openSong = null; lsAuto = v === "lesson"; render(); scrollTo(0, 0); };
 /* Opening a song starts the recording by itself, when the song has words or a lyrics photo. keep = part of "play all favourites". */
-window.open_ = (id, keep) => { leave(); if (!keep) pq = null; view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); scrollTo(0, 0); setTimeout(() => { const g = cur(); if (view === "song" && g && g.id === id && !pa && ((g.sheet || "").trim() || PHK.has(g.id))) paStart(); }, 400); };
+window.open_ = (id, keep) => { leave(); fwPos = {}; fwIdle = null; if (!keep) pq = null; view = "song"; openSong = id; ld = { level: 0, reveal: false }; render(); scrollTo(0, 0); setTimeout(() => { const g = cur(); if (view === "song" && g && g.id === id && !pa && ((g.sheet || "").trim() || PHK.has(g.id))) paStart(); }, 400); };
 /* favourites one after another, in the order of the list */
 let pq = null;
 window.pqStart = () => { const L = favList(); if (!L.length) return; pq = { ids: L.map(g => g.id), i: 0 }; open_(L[0].id, true); };
@@ -1911,17 +1962,17 @@ async function fitPaint() {
 let fitT = null; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(() => { if (view !== "song" || !S) return; if (wideScr() !== document.body.classList.contains("fit") && PHK.has(openSong) && !(document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName))) render(); else fitPaint(); }, 150); });
 const phImgs = () => PH.u.map((u, i) => `<img src="${u}" alt="Your lyrics photo" class="block w-full max-w-[1000px] mx-auto">`).join("");
 const phTools = () => `<div class="row mt-2">${PH.u.map((_, i) => `<span class="row !gap-1"><button class="btn sm" onclick="phBig(${i})">Full screen${PH.u.length > 1 ? " " + (i + 1) : ""}</button><button class="btn sm" onclick="phTurn(${i})">Turn</button><button class="btn sm" onclick="phDel(${i})">Remove</button></span>`).join("")}${phAddBtn("Add photo")}</div>`;
-const fwRow = () => `<div class="row mt-2"><button class="btn sm ${fwOn() ? "primary" : ""}" aria-pressed="${fwOn()}" onclick="fwToggle()">Follow my words: ${fwOn() ? "on" : "off"}</button><span id="fwState" class="text-[13px] ${pa && fwMsg && fwOn() ? fwMsg[1] || "dim" : "dim"}">${!fwOn() ? "Off: page moves by speed." : pa && fwMsg ? esc(fwMsg[0]) : "Line you sing gets marked. Chrome sends your voice to Google for this."}</span></div>`;
+const fwRow = () => `<div class="row mt-2"><button class="btn sm ${fwOn() ? "primary" : ""}" aria-pressed="${fwOn()}" onclick="fwToggle()">Follow my words: ${fwOn() ? "on" : "off"}</button><span id="fwState" class="text-[13px] ${pa && fwMsg && fwOn() ? fwMsg[1] || "dim" : "dim"}">${!fwOn() ? "Off: page moves by speed." : pa && fwMsg ? esc(fwMsg[0]) : "Line you sing gets marked. Tap a line to start there. Chrome sends your voice to Google for this."}</span></div>`;
 function fitCard(s, hasPh, rec) {
   const FK = songKey(s, true);
   return `<div class="card !p-1.5 !mb-3" id="fitCard"><div class="row justify-between px-1"><div class="row min-w-0"><button class="btn sm" onclick="backList()">← Songs</button>${favBtn(s)}<b class="text-lg">${esc(s.title)}</b><span class="dim text-[13px]">${esc(s.from)}</span></div>
     <div class="row"><b class="text-accent whitespace-nowrap">Sa ${NOTE[FK.sa % 12]} · ${capoTxt(FK)}</b>${pianoBtn("sm")}<button class="btn sm ${fitAll ? "primary" : ""}" onclick="fitSet(true)">Whole song</button><button class="btn sm ${fitAll ? "" : "primary"}" onclick="fitSet(false)">Big letters</button><button class="btn sm" id="fsBtn" onclick="fullScr()">${document.fullscreenElement ? "Exit full screen" : "Full screen"}</button>
-      ${rec && !fitAll ? `<span class="dim text-[13px]">Speed</span><input type="range" min="0" max="12" value="${paSpd(s)}" aria-label="Page moving speed" class="!w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)">` : ""}${rec ? `<button class="btn primary" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button>` : ""}</div></div>
+      ${rec && !fitAll ? `<span class="dim text-[13px]">Speed</span><input type="range" min="0" max="12" value="${paSpd(s)}" aria-label="Page moving speed" class="!w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)">` : ""}${rec ? `<button class="btn primary" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button>${songBtns()}` : ""}</div></div>
     ${pa && rec ? `<div class="flex items-center gap-6 mt-1 px-1 h-[52px] overflow-hidden"><div class="flex gap-6 flex-none" id="paLive"></div><div class="text-[13px] min-w-0"><div id="paHear" class="dim text-base">Sing and play now.</div><div id="paChordHear" class="dim"></div></div></div>` : ""}
     ${rec ? `<div class="px-1">${fwRow()}</div>` : ""}
     <div id="paPhoto" data-fit="${fitAll ? "all" : "big"}" class="mt-1.5 rounded-lg bg-white ${fitAll ? "overflow-hidden" : "overflow-auto"}">${!hasPh ? '<div class="p-4 text-black">Opening your page…</div>' : fitAll ? "" : phImgs()}</div></div>`;
 }
-const phView = () => `<div id="paPhoto" class="mt-3 rounded-lg overflow-auto max-h-[80vh] bg-pit">${PH.u.map((u, i) => `<img src="${u}" alt="Your lyrics photo" class="block w-full cursor-zoom-in" onclick="phBig(${i})">`).join("")}</div>${phTools()}`;
+const phView = () => `<div id="paPhoto" class="mt-3 rounded-lg overflow-auto max-h-[80vh] bg-pit">${PH.u.map((u, i) => `<img src="${u}" alt="Your lyrics photo" class="block w-full ${pa ? "cursor-pointer" : "cursor-zoom-in"}" onclick="if(!pa)phBig(${i})">`).join("")}</div>${phTools()}`;
 function vSong() {
   const s = S.songs.find(x => x.id === openSong); if (!s) return "";
   const head = `<div class="card"><div class="row justify-between"><button class="btn sm" onclick="backList()">← Songs</button>${pill(s)}</div>
@@ -1940,7 +1991,7 @@ function vSong() {
   const diff = (a, b) => a === null || !b || b === null || b === undefined ? "" : a > b ? ` <span class="good">▲ ${a - b}</span>` : a < b ? ` <span class="bad">▼ ${b - a}</span>` : " =";
   const tabs = only || !hasPh ? "" : `<button class="btn sm ${showPh ? "primary" : ""}" onclick="phTab='photo';render()">My lyrics photo</button><button class="btn sm ${showPh ? "" : "primary"}" onclick="phTab='sheet';render()">My typed lyrics</button>`;
   return (wide ? fitCard(s, hasPh, true) + `${pa ? '<div id="coNow" class="mb-3"></div>' : ""}<div class="card"><div class="row">${tabs}</div>${phTools()}</div>${keyCard(s)}${clockCard}` : head + keyCard(s) + `<div class="card"><div class="row justify-between"><div><b class="text-accent text-lg">${c ? (c.capo ? "Capo on fret " + c.capo : "No capo") : "No chords found in sheet"}</b>${!showPh && c && c.hard ? ` <span class="dim text-[13px]">${c.hard} barre chord${c.hard > 1 ? "s" : ""}</span>` : ""}</div>
-      <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${showPh ? paSpd(s) : pa_speed}" class="w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button></div></div>
+      <div class="row"><span class="dim text-[13px]">Page moving speed</span><input type="range" min="0" max="12" value="${showPh ? paSpd(s) : pa_speed}" class="w-[100px] !p-0" oninput="setSpd(this.value)" onchange="setSpd(this.value,true)"><button class="btn primary !text-base !px-5 !py-2.5" onclick="paStart()">${pa ? "■ Stop" : "● Mic on and record"}</button>${songBtns()}</div></div>
     ${pa ? `<div class="row justify-between mt-3" id="paLive"></div><div class="mt-2 p-3 rounded-lg bg-panel2"><div id="paHear" class="dim text-base">Sing and play now.</div><div id="paChordHear" class="dim"></div></div>` : ""}
     ${pa ? '<div id="coNow" class="mt-3"></div>' : ""}<div class="row mt-3">${only ? "" : hasPh ? tabs : L.trim() ? phAddBtn("Add lyrics photo") : `<span class="warn">${ME ? "No lyrics page for this song yet." : "Sign in with Google to get your lyrics pages here."}</span>${phAddBtn("Add lyrics photo")}${phLoadBtn()}`}</div>
     ${showPh ? phView() : only ? '<div class="dim mt-3">Opening your photo…</div>' : `<div class="drill stage mt-3 !max-h-[60vh]" id="paSheet">${sheetHTML(s.sheet, c ? c.tr : 0, s.simple !== false, true)}</div>`}${fwRow()}</div>`) + `
