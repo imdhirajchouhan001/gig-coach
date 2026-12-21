@@ -431,7 +431,7 @@ function npGate(db) {
 }
 const gateReset = () => Object.assign(GT, { bar: -200, since: 0, ok: 0, next: 0, test: null, h: [], wins: 0, twice: 0 });
 /* the part in brackets says what the tool measured, so a wrong decision can be found without guessing */
-const VER = "v56", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
+const VER = "v57", gNum = v => v > -150 && isFinite(v) ? Math.round(v) + " dB" : "not known";
 const micWhy = () => `  [${VER} · sound now ${gNum(GT.db)} · video up to ${gNum(GT.bar)} · you ${gNum(GT.me)} · speaker delay ${GT.lag >= 0 ? GT.lag + " ms" : "not known"} · last check: ${GT.last || "none yet"}]`;
 const micNote = () => { const t = NP.mode !== "gate" ? "" : GT.test ? "Checking: video or you?" : performance.now() < GT.ok ? "I know your voice now. Keep humming." : "I hear only the video, not you. Hum louder than the video, or plug in earphones: then I hear even soft humming."; return t ? t + micWhy() : ""; };
 function lsVolume() {
@@ -1653,7 +1653,7 @@ function vRiyaz() {
   const z = S.rz, seq = rzSeq(), taal = TAALS[z.taal], td = S.drills.filter(x => x.kind === "riyaz" && x.d === today()), last = td[td.length - 1];
   const sel = (k, opts, cls) => `<select class="${cls || "flex-1 min-w-[150px]"}" onchange="rzSet('${k}',this.value)">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(z[k]) === String(v) ? "selected" : ""}>${esc(l)}</option>`; }).join("")}</select>`;
   const fixed = z.pat === "Custom" || z.pat.startsWith("saved:");
-  return (rz ? "" : coUstadCard()) + `<div class="card"><div class="row justify-between"><div class="row">
+  return (rz ? "" : `<div class="card"><div class="row justify-between mb-2"><h2 class="m-0">Riyaz time</h2><button class="btn sm" onclick="pfSet('riyaz');go('progress')">See scores and tier</button></div>${timeRow("riyaz")}</div>` + coUstadCard()) + `<div class="card"><div class="row justify-between"><div class="row">
       <button class="btn primary !text-lg !px-6 !py-3" onclick="rzToggle()">${rz ? "Stop" : "Start riyaz"}</button>
       <div><div class="text-lg font-semibold" id="rzTurn"></div><div id="rzHear" class="text-lg dim"></div><div class="dim text-[13px]">${rz ? "" : "Use headphones. Harmonium plays notes with tabla. You sing same notes."}</div></div></div>
       <div class="text-right"><div class="big" id="rzScore">–</div><div class="dim text-[13px]">accuracy now</div></div></div>
@@ -2473,14 +2473,58 @@ function vReport() {
   <div class="card !border-accent"><h2>Improve tomorrow</h2>${imp.length ? imp.map((x, i) => `<div class="py-2 border-b border-line last:border-0"><b>${i + 1}. ${x[0]}</b><div>${x[1]}</div></div>`).join("") : "<div>All goals reached today. Repeat same plan tomorrow.</div>"}
     <div class="dim text-xs mt-2">These tips come from this tool's simple rules on your numbers. They are not a teacher's judgement.</div></div>`;
 }
+/* ---------- progress by kind of practice: each kind has its own time, score and tier ----------
+   Songs are scored here by voice only; guitar chords are shown beside it, so singing in songs can be compared with singing in riyaz. */
+const PF = [["all", "Everything", null], ["riyaz", "Riyaz: Sa Re Ga", ["riyaz"]], ["voice", "Jacobs lessons", ["voice"]], ["songs", "My songs", ["songs"]], ["reels", "Reels practice", ["reels"]]];
+let pf = localStorage.getItem("gigpf") || "all"; if (!PF.some(x => x[0] === pf)) pf = "all";
+window.pfSet = k => { pf = k; localStorage.setItem("gigpf", k); render(); };
+/* scored sessions of one day and one kind. g = guitar chord score, only for songs */
+function kindSess(d, k) {
+  if (k === "songs") return S.songs.flatMap(g => (g.plays || []).filter(q => q.d === d).map(q => ({ name: g.title, sec: q.sec || 0, acc: q.key ?? null, g: q.chord ?? null })));
+  const c = { riyaz: x => x.id === "riyaz", voice: x => x.id[0] === "L", reels: x => x.id[0] === "R" }[k]; return daySess(d).filter(c || (() => true));
+}
+const kindSec = (d, k) => k === "all" ? BLOCKS.reduce((a, b) => a + blockSec(d, b[0]), 0) : blockSec(d, k);
+const pracDays = () => [...new Set([...Object.keys(S.days), today(), ...(S.lessons || []).map(x => x.d), ...S.songs.flatMap(g => (g.plays || []).map(q => q.d))])].filter(d => d <= today()).sort();
+/* now = last 7 scored days of this kind. top = best such number so far (3 scored days or more), so a tier does not fall. */
+function kindLevel(k) {
+  if (k === "all") { const l = myLevel(); return { top: l.top, now: l.v, g: null, n: 9 }; }
+  const D = pracDays().map(d => kindSess(d, k)).filter(L => L.some(x => x.acc !== null && x.acc !== undefined)), at = i => wAvg(D.slice(Math.max(0, i - 6), i + 1).flat()); if (!D.length) return { top: null, now: null, g: null, n: 0 };
+  const now = at(D.length - 1); let top = now; for (let i = 2; i < D.length; i++) top = Math.max(top, at(i)); return { top, now, g: k === "songs" ? wAvg(D.slice(-7).flat().map(x => ({ acc: x.g, sec: x.sec }))) : null, n: D.length };
+}
+const kindTime = k => { const t = today(), sum = L => Math.round(L.reduce((a, d) => a + kindSec(d, k), 0) / 60), A = pracDays(); return { d: sum([t]), w: sum([...Array(7)].map((_, i) => addDays(t, -i))), m: sum(A.filter(d => d > addDays(t, -30))), all: sum(A), days: A.filter(d => kindSec(d, k) >= 60).length }; };
+const pfBar = () => `<div class="row mb-3" role="group" aria-label="Show progress for">${PF.map(x => `<button class="btn ${pf === x[0] ? "primary" : ""}" aria-pressed="${pf === x[0]}" onclick="pfSet('${x[0]}')">${x[1]}</button>`).join("")}</div>`;
+const pfBox = (l, v, c) => `<div><div class="dim text-xs">${l}</div><div class="text-2xl font-bold ${c || ""}">${v}</div></div>`;
+const timeRow = k => { const q = kindTime(k); return `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${pfBox("TODAY", fmtH(q.d))}${pfBox("LAST 7 DAYS", fmtH(q.w))}${pfBox("LAST 30 DAYS", fmtH(q.m))}${pfBox("ALL TIME", fmtH(q.all))}</div>`; };
+/* all kinds side by side */
+function tierCard() {
+  return `<div class="card !border-accent"><h2>Your tier in each practice</h2><table><tr><th>Practice</th><th>Tier</th><th>Best</th><th>Now</th><th>Last 7 days</th><th>All time</th></tr>${PF.slice(1).map(([k, l]) => { const v = kindLevel(k), q = kindTime(k); return `<tr class="click" onclick="pfSet('${k}')"><td><b>${l}</b>${v.g === null ? "" : `<br><span class="dim text-[13px]">voice only. Guitar chords ${v.g}%</span>`}</td><td>${v.top === null ? "–" : coLv(v.top)}</td><td><b class="${accCls(v.top)}">${v.top === null ? "–" : v.top + "%"}</b></td><td>${v.now === null ? "–" : v.now + "%"}</td><td>${fmtH(q.w)}</td><td>${fmtH(q.all)}</td></tr>`; }).join("")}</table>
+    <div class="dim text-xs mt-2">Now = your last 7 days with a score, in that practice. Best = highest such number, so a tier does not fall. Press a row to see only that practice.</div></div>` + whyHard();
+}
+/* why riyaz scores lower than songs: the rules differ, and the saved mistakes show what to fix */
+function whyHard() {
+  const r = kindLevel("riyaz"), g = kindLevel("songs"); if (r.now === null || g.now === null) return "";
+  const F = (S.fix || []).filter(f => f.d >= addDays(today(), -13)), cnt = (L, f) => { const c = {}; L.forEach(x => { const k = f(x); if (k !== null && k !== undefined) c[k] = (c[k] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]); };
+  const rf = F.filter(f => f.src === "riyaz"), vf = F.filter(f => f.src === "voice"), rk = cnt(rf, f => f.kind), rn = cnt(rf, f => f.worst).slice(0, 3).map(x => +x[0]).sort((a, b) => a - b), vk = cnt(vf, f => f.kind), d = g.now - r.now;
+  return `<div class="card"><h2>Why riyaz feels harder than songs</h2><div>Voice in songs: <b>${g.now}%</b>. Riyaz: <b>${r.now}%</b>. ${d > 0 ? `Gap: <b>${d} points</b>.` : "Riyaz is not behind now."}${g.g === null ? "" : ` Guitar chords (${g.g}%) are also part of your song score.`}</div>
+    <table class="mt-2"><tr><th></th><th>In a song</th><th>In riyaz</th></tr><tr><td>Which note is right</td><td>any note of the scale or chord</td><td>one exact note</td></tr><tr><td>When</td><td>your own time</td><td>on the beat, right away</td></tr><tr><td>What is scored</td><td>notes you hold</td><td>every moment, slides too</td></tr></table>
+    ${rk.length ? `<div class="mt-2">Most common riyaz mistake: <b>${CO_LAG[rk[0][0]] || "Wrong notes"}</b>, ${rk[0][1]} of ${rf.length} saved.${rn.length ? ` Notes that miss most: <b>${rn.map(midiName).join(", ")}</b>. Sing these slowly first.` : ""}</div>` : ""}${vk.length ? `<div class="mt-1">Most common mistake in Jacobs lessons: <b>${CO_LAG[vk[0][0]] || "Wrong notes"}</b>, ${vk[0][1]} of ${vf.length} saved.</div>` : ""}</div>`;
+}
+/* page for one kind */
+function kindPage(k) {
+  const v = kindLevel(k), nx = v.top === null ? null : CO_LV.find(l => l[0] > v.top), t = today(), L = [...Array(30)].map((_, i) => addDays(t, -i)).map(d => { const q = kindSess(d, k); return { d, m: Math.round(kindSec(d, k) / 60), a: wAvg(q), g: k === "songs" ? wAvg(q.map(x => ({ acc: x.g, sec: x.sec }))) : null, n: q.length }; }).filter(x => x.m || x.n), goal = BLOCKS.find(b => b[0] === k)[2];
+  return `<div class="card !border-accent"><h2>${PF.find(x => x[0] === k)[1]}: time</h2>${timeRow(k)}<div class="dim text-[13px] mt-2">Goal: ${goal} minutes a day. Practised on ${kindTime(k).days} days.</div></div>
+    <div class="card"><h2>Your tier here${k === "songs" ? ", voice only" : ""}</h2>${v.top === null ? '<div class="dim">No score yet. Practise once and it shows here.</div>' : `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${pfBox("TIER", coLv(v.top), "text-accent")}${pfBox("BEST", v.top + "%", accCls(v.top))}${pfBox("NOW", v.now + "%", accCls(v.now))}${v.g === null ? "" : pfBox("GUITAR CHORDS", v.g + "%", accCls(v.g))}</div><div class="mt-2">${nx ? `${nx[0] - v.top} more to reach <b>${nx[1]}</b> (${nx[0]}%).` : "Top tier reached."}</div>`}</div>
+    ${k === "riyaz" ? whyHard() : ""}<div class="card"><h2>Day by day</h2>${L.length ? `<table><tr><th>Date</th><th>Time</th><th>${k === "songs" ? "Voice" : "Score"}</th>${k === "songs" ? "<th>Guitar</th>" : ""}<th>Sessions</th></tr>${L.map(x => `<tr><td>${x.d.slice(5)}</td><td><b class="${x.m >= goal ? "good" : ""}">${fmtH(x.m)}</b></td><td><b class="${accCls(x.a)}">${x.a === null ? "–" : x.a + "%"}</b></td>${k === "songs" ? `<td>${x.g === null ? "–" : x.g + "%"}</td>` : ""}<td>${x.n || "–"}</td></tr>`).join("")}</table>` : '<div class="dim">Nothing in last 30 days.</div>'}</div>`;
+}
 function vProgress() {
+  if (pf !== "all") return pfBar() + kindPage(pf);
   const n = readyCount(), v = verdict(n), counts = [0, 1, 2, 3].map(i => S.songs.filter(s => status(s) === i).length);
   const wkD = [...Array(7)].map((_, i) => dayMin(addDays(today(), -i))), mins = wkD.reduce((a, m) => a + m, 0), wkN = wkD.filter(m => m > 0).length;
   const dr = S.drills.slice(-14), takes = S.songs.flatMap(s => s.takes.map(t => ({ ...t, title: s.title }))).filter(t => t.inTune !== null).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 8);
   const avgT = takes.length ? Math.round(takes.reduce((a, t) => a + t.inTune, 0) / takes.length) : null;
   const dd = [...Array(14)].map((_, i) => addDays(today(), -i)).map(d => { const x = S.days[d] || {}, r = S.drills.filter(q => q.d === d && q.kind === "riyaz"), pl = S.songs.flatMap(s => (s.plays || []).filter(p => p.d === d)), av = k => { const v = pl.map(p => p[k]).filter(q => q !== null && q !== undefined); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; }; return { d, v: x.voiceMin || (x.voice ? 30 : 0), rm: Math.round((x.rzSec || 0) / 60), rs: r.length ? Math.round(r.reduce((a, q) => a + q.score, 0) / r.length) : null, n: pl.length, ch: av("chord"), ky: av("key"), m: dayMin(d), p: dayPts(d), vc: (lastCheck(d) || {}).inTune ?? null }; });
   const pc = (v, ok) => v === null ? "–" : `<b class="${v >= ok ? "good" : "warn"}">${v}%</b>`;
-  return coHundCard() + coProgress() + `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Accuracy</td><td>Time</td><td>Sessions</td></tr>
+  return pfBar() + tierCard() + coHundCard() + coProgress() + `<div class="card"><h2>Day by day</h2>${weekBars()}<table class="mt-3"><tr class="dim text-[13px]"><td>Date</td><td>Accuracy</td><td>Time</td><td>Sessions</td></tr>
     ${dd.filter(q => q.m || q.d === today()).map(q => `<tr><td>${q.d.slice(5)}</td><td><b class="${accCls(dayAcc(q.d))}">${dayAcc(q.d) === null ? "–" : dayAcc(q.d) + "%"}</b></td><td><b class="${q.m >= DAYMIN ? "good" : ""}">${fmtH(q.m)}</b></td><td>${daySess(q.d).length || "–"}</td></tr>`).join("")}</table>
     <div class="dim text-[13px] mt-2">Goals: ${DAYH} a day, accuracy 70%. Accuracy is one number for the day: all sessions together, voice and guitar, longer sessions count more. Days without practice are not shown.</div></div>` + vGoal() + `<div class="row mb-3"><button class="btn" onclick="go('menu')">Printable request menu</button></div>
   <div class="card"><h2>Backup · laptop to phone</h2><div class="dim text-[13px] mb-2">All data lives in this browser only. Download backup weekly. To use on phone: send file to phone, open tool there, load it.</div>
