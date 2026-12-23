@@ -1,0 +1,49 @@
+{
+  "updated": "23 Dec 2026",
+  "why": "Made from your recordings and Gig Coach data. When you did 30 min of sargam (12-15 Dec) your scores rose. When it fell to 10 min, pitch miss went from 9 to 25 cents and your vibrato disappeared. Do these 6 steps first, before songs. Sa = B.",
+  "goal": { "score": 70, "miss": 12 },
+  "items": [
+    {
+      "name": "Long Sa and Pa",
+      "pattern": "Sa:8 - Pa:8 - Sa:8 -",
+      "bpm": 60, "npb": 1, "minutes": 4, "busy": true,
+      "how": "Soft \"aa\", half your normal loudness. Keep the note still from start to end.",
+      "fixes": "Clean, steady voice (clarity fell from 19.5 to 14.7 dB)"
+    },
+    {
+      "name": "Land in the centre",
+      "pattern": "Sa:4 Re:4 Ga:4 Ma:4 Pa:4 Dha:4 Ni:4 Sa':4 -",
+      "bpm": 60, "npb": 1, "minutes": 6, "busy": true,
+      "how": "Start each note exactly on pitch. No sliding up into it.",
+      "fixes": "Pitch: about half your notes are in the centre now, goal 70%"
+    },
+    {
+      "name": "3-note steps",
+      "pattern": "Sa Re Ga Re Ga Ma Ga Ma Pa Ma Pa Dha Pa Dha Ni Dha Ni Sa'",
+      "bpm": 70, "npb": 1, "minutes": 6,
+      "how": "Soft. When you score 70% or more, go 10 bpm faster next day.",
+      "fixes": "Staying in tune while moving between notes"
+    },
+    {
+      "name": "Vibrato back",
+      "pattern": "Pa:6 - Sa':6 -",
+      "bpm": 60, "npb": 1, "minutes": 4,
+      "how": "Hold straight for 4 beats, then let the last 2 beats wave by themselves. Don't force it.",
+      "fixes": "Vibrato: 38% of long notes in November, 0% on 22 Dec"
+    },
+    {
+      "name": "Soft high notes",
+      "pattern": "Pa Dha Ni Sa' Re' Ga' Re' Sa' Ni Dha Pa -",
+      "bpm": 60, "npb": 1, "minutes": 5,
+      "how": "Sing on \"oo\", light and quiet. Never push loud up here.",
+      "fixes": "Strain at C#4 to E4 (your songs sat there and sounded pushed)"
+    },
+    {
+      "name": "Soft, loud, soft",
+      "pattern": "Sa:8 - Pa:8 - Sa':8 -",
+      "bpm": 60, "npb": 1, "minutes": 5,
+      "how": "Start quiet, grow louder to the middle, then back to quiet on each note.",
+      "fixes": "Loud-to-soft control, which makes the voice more pleasing"
+    }
+  ]
+}
