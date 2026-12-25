@@ -2598,5 +2598,6 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && ENTER[e.tar
 el("micBtn").onclick = () => micToggle().then(() => { el("micBtn").classList.toggle("primary", !micOn); if (view === "today") render(); }); el("droneBtn").onclick = droneToggle;
 el("themeBtn").onclick = () => setTheme(true); setTheme(false); load();
 </script>
+<script src="humkeys.js?v=1"></script>
 </body>
 </html>
