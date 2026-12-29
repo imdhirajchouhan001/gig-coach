@@ -88,7 +88,7 @@
       let pan = 0, wide = 0;
       if (n === 1) { if (t.st) wide = Math.min(1, t.w * g.w); else pan = clamp(t.s * g.w, -1, 1); }
       else if (t.w) { const W = Math.min(1, t.w * g.w), j = i % 2 ? n - 1 - (i - 1) / 2 : i / 2; pan = -W + 2 * W * j / (n - 1); }
-      let dB = -(lv - 2) * 4.5 + (n > 1 ? -6 * Math.log10(n) - (i >= 2 ? 2 : 0) : 0);
+      let dB = -(lv - 2) * 4.5 + (n > 1 ? -10 * Math.log10(n) - (i >= 2 ? 2 : 0) : 0);
       const sPan = pan, sdB = dB, moved = l.p != null || l.d != null;
       if (l.p != null) pan = l.p; if (l.d != null) dB = l.d;
       const f = t.f * Math.pow(2, n > 1 ? ((i % 3) - 1) * .12 : 0);
@@ -109,7 +109,7 @@
   }
   function groupHelp(c) {
     if (c.n < 2) return "";
-    const W = Math.round(Math.min(1, c.t.w * (G[st().g] || G.indie).w) * 100), per = (6 * Math.log10(c.n)).toFixed(1), lines = [];
+    const W = Math.round(Math.min(1, c.t.w * (G[st().g] || G.indie).w) * 100), per = (10 * Math.log10(c.n)).toFixed(1), lines = [];
     lines.push(`You have <b>${c.n} × ${esc(c.t.n)}</b>. Together they should sound like one instrument at ${lvTxt(c.base).toLowerCase()}, so each one is turned down about ${per} dB.`);
     if (c.t.w) lines.push(c.n === 2 ? `Pan them as a pair: one ${W}% left, one ${W}% right.` : `Tracks 1 and 2 are the main pair, ${W}% left and right. The others fill the space between, 2 dB quieter.`);
     else lines.push("Keep them all in the centre. Low sounds lose power when panned.");
