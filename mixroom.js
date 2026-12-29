@@ -136,7 +136,7 @@
     <div class="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[280px_minmax(0,1fr)_340px] items-start">
       <div class="card !m-0"><b>Add tracks</b><div class="dim text-xs mb-1">Press + once for every layer you have.</div><div id="mrAdd"></div></div>
       <div class="grid grid-cols-[minmax(0,1fr)] gap-3 min-w-0">
-        <div class="card !m-0 !p-2"><canvas id="mrCanvas" class="w-full h-[52vh] min-h-[300px] touch-none cursor-grab" aria-label="3D picture of the mix"></canvas>
+        <div class="card !m-0 !p-2" id="mrStage"><div class="row flex-wrap gap-2 px-1 mb-2"><button class="btn sm primary" id="mrPlay">▶ Play sound</button><button class="btn sm" id="mrFlat">Hear: mixed</button><button class="btn sm" id="mrSolo">Solo: off</button><span class="dim text-xs">A demo band plays your tracks. Drag a ball and listen to it move.</span><button class="btn sm ml-auto" id="mrBig">Full screen</button></div><canvas id="mrCanvas" class="w-full h-[52vh] min-h-[300px] touch-none cursor-grab" aria-label="3D picture of the mix"></canvas>
           <div class="row justify-between flex-wrap gap-2 px-1 mt-1 text-xs dim"><span>Drag a ball to move it: left–right changes its pan, front–back changes its volume. Top view is easiest for volume. Drag empty space to turn the room.</span><span class="row gap-2"><button class="btn sm" id="mrReset">Reset positions</button><button class="btn sm" id="mrFront">Front view</button><button class="btn sm" id="mrTop">Top view</button><button class="btn sm" id="mrBack">Back view</button><button class="btn sm" id="mrAngle">3D view</button><button class="btn sm" id="mrSpin">Spin</button></span></div>
           <div id="mrLegend" class="flex flex-wrap gap-x-3 gap-y-1 px-1 mt-2 text-xs dim"></div></div>
         <div class="card !m-0" id="mrNotes"></div>
@@ -147,6 +147,7 @@
       <div class="dim text-xs mt-2">These are starting points, not rules. Set the lead vocal first so it peaks around −10 dB on its meter, then set every other fader against it. Always finish by ear.</div></div>
   </div>`;
   document.body.appendChild(box);
+  const css = document.createElement("style"); css.textContent = "#mrStage.mr-big{position:fixed;inset:0;z-index:50;border-radius:0;margin:0;overflow:auto}#mrStage.mr-big #mrCanvas{height:calc(100vh - 150px)}"; document.head.appendChild(css);
 
   el("mrGenre").innerHTML = Object.entries(G).map(([k, g]) => `<option value="${k}">${g.n}</option>`).join("");
   el("mrGenre").onchange = e => { st().g = e.target.value; keep(); paint(); };
@@ -169,7 +170,7 @@
     const g = G[st().g], txt = "Mix plan · " + g.n + "\n\n" + mr.C.map(c => `${c.name} [${CAT[c.t.c][0]}]\n  Volume: ${lvTxt(c.lv)}, ${dbTxt(c.dB)} against the lead vocal\n  Pan: ${c.wide ? "Stereo, " + Math.round(c.wide * 100) + "% wide" : panTxt(c.pan)}\n  High-pass: ${c.t.hp}\n  Cut: ${c.t.cut}\n  Boost: ${c.t.boost}\n  Compressor: ${c.t.comp}\n  Space: ${c.t.fx}`).join("\n\n");
     navigator.clipboard.writeText(txt).then(() => toast("Mix plan copied"), () => toast("Copy was blocked by the browser"));
   };
-  document.addEventListener("keydown", e => { if (mr.open && e.key === "Escape") mrShow(false); });
+  document.addEventListener("keydown", e => { if (mr.open && e.key === "Escape") { if (el("mrStage").classList.contains("mr-big")) el("mrBig").click(); else mrShow(false); } });
 
   /* ---------- panels ---------- */
   function paintAdd() {
@@ -208,6 +209,7 @@
   }
   const P3 = c => [c.pan * 1.25, (c.h - .5) * 1.25, (c.z - .5) * 1.7];
   function draw() {
+    auSync();
     const cv = el("mrCanvas"); if (!cv || !mr.open) return;
     const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
@@ -224,7 +226,7 @@
     lab("LEFT", -X, -Y - .12, -Z); lab("RIGHT", X, -Y - .12, -Z); lab("loud · front", 0, -Y - .12, -Z); lab("quiet · back", 0, Y + .08, Z);
     lab("high notes", -X - .06, Y, -Z, "right"); lab("low notes", -X - .06, -Y, -Z, "right");
     [-1, 1].forEach(s => { const p = proj(s * (X + .12), 0, -Z, W, H), w = .13 * p[2], h = .22 * p[2]; g.fillStyle = tc("ink", .75); g.fillRect(p[0] - w / 2, p[1] - h / 2, w, h); g.fillStyle = tc("stage", 1); g.beginPath(); g.arc(p[0], p[1] + h * .14, w * .3, 0, 7); g.fill(); g.beginPath(); g.arc(p[0], p[1] - h * .26, w * .14, 0, 7); g.fill(); });
-    mr.pts = mr.C.map(c => { const q = P3(c), p = proj(...q, W, H), rad = (.2 - c.h * .12) * p[2]; return { c, q, x: p[0], y: p[1], r: Math.max(6 * dpr, rad), d: p[3] }; }).sort((a, b) => b.d - a.d);
+    mr.pts = mr.C.map(c => { const q = P3(c), p = proj(...q, W, H), rad = (.2 - c.h * .12) * p[2]; return { c, q, x: p[0], y: p[1], r: Math.max(6 * dpr, rad) * (1 + .22 * Math.max(0, 1 - (performance.now() - (au.hit[c.l.id] || 0)) / 220) * (au.on ? 1 : 0)), d: p[3] }; }).sort((a, b) => b.d - a.d);
     mr.pts.forEach(o => {
       const col = CAT[o.c.t.c][1], sel = o.c.l.id === mr.sel;
       const sh = proj(o.q[0], -Y, o.q[2], W, H); g.fillStyle = tc("ink", .12); g.beginPath(); g.ellipse(sh[0], sh[1], o.r * .9, o.r * .28, 0, 0, 7); g.fill();
@@ -258,10 +260,95 @@
 
   function paint() { compute(); el("mrGenre").value = st().g; paintAdd(); paintNotes(); paintDetail(); paintSheet(); draw();
     el("mrLegend").innerHTML = Object.values(CAT).map(v => `<span class="row gap-1"><i class="inline-block w-2.5 h-2.5 rounded-full" style="background:${v[1]}"></i>${v[0]}</span>`).join("") + '<span>· big ball = low sound · soft glow = reverb · bar = stereo width</span>'; }
-  window.mrShow = on => { mr.open = on; box.classList.toggle("hidden", !on); document.body.style.overflow = on ? "hidden" : ""; if (on) { paint(); requestAnimationFrame(draw); el("mrClose").focus(); } };
+  window.mrShow = on => { if (!on) auStop(); mr.open = on; box.classList.toggle("hidden", !on); document.body.style.overflow = on ? "hidden" : ""; if (on) { paint(); requestAnimationFrame(draw); el("mrClose").focus(); } };
   addEventListener("resize", () => { if (mr.open) draw(); });
   const wait = setInterval(() => { if (!S) return; clearInterval(wait); if (tmp && !S.mix) S.mix = tmp; if (mr.open) paint(); }, 400);
 
   const bar = el("themeBtn");
   if (bar) { const b = document.createElement("button"); b.className = "btn sm"; b.id = "mrOpen"; b.textContent = "Mix room"; b.onclick = () => mrShow(true); bar.before(b); }
+  /* ---------- sound demo: every track plays a short loop at its volume, pan and reverb ---------- */
+  const au = { on: false, flat: false, solo: false, nodes: {}, step: 0, next: 0, timer: null, hit: {} };
+  const CH = [[62, 66, 69], [59, 62, 67], [59, 62, 66], [57, 61, 64]], ROOT = [38, 43, 47, 45], DSC = [0, 2, 4, 6, 7, 9, 11];
+  const MEL = [[0, 69, 3], [4, 69, 2], [6, 71, 2], [8, 69, 4], [12, 66, 3], [16, 67, 3], [20, 67, 2], [22, 69, 2], [24, 67, 6], [32, 66, 3], [36, 66, 2], [38, 69, 2], [40, 66, 4], [44, 62, 3], [48, 64, 4], [52, 61, 3], [56, 64, 6]];
+  const CTR = [[14, 78, 2], [30, 74, 2], [46, 74, 2], [60, 76, 1], [62, 78, 2]], STEP = .15;
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  const third = m => { const pc = ((m - 62) % 12 + 12) % 12, i = DSC.indexOf(pc); if (i < 0) return m + 4; const j = (i + 2) % 7; return m + ((DSC[j] - pc + 12) % 12); };
+  function tone(dst, type, f, t, dur, vol, o = {}) {
+    const A = au.ac, os = A.createOscillator(), g = A.createGain(), a = o.a || .005; os.type = type; os.frequency.setValueAtTime(f, t); if (o.det) os.detune.value = o.det;
+    if (o.slide) os.frequency.exponentialRampToValueAtTime(o.slide, t + (o.st || dur));
+    if (o.vib) { const l = A.createOscillator(), lg = A.createGain(); l.frequency.value = 5.5; lg.gain.value = f * .008; l.connect(lg); lg.connect(os.frequency); l.start(t); l.stop(t + dur + .1); }
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a);
+    if (o.sus) { g.gain.setValueAtTime(vol, t + Math.max(a, dur - .08)); g.gain.linearRampToValueAtTime(0, t + dur); } else g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    let n = os; if (o.lp) { const fl = A.createBiquadFilter(); fl.type = "lowpass"; fl.frequency.value = o.lp; fl.Q.value = o.q || .7; os.connect(fl); n = fl; }
+    n.connect(g); g.connect(dst); os.start(t); os.stop(t + dur + .05);
+  }
+  function noise(dst, t, dur, vol, o = {}) {
+    const A = au.ac, s = A.createBufferSource(), g = A.createGain(), fl = A.createBiquadFilter(); s.buffer = au.nz; s.loop = true;
+    fl.type = o.type || "highpass"; fl.frequency.setValueAtTime(o.f || 6000, t); if (o.to) fl.frequency.exponentialRampToValueAtTime(o.to, t + dur); fl.Q.value = o.q || .7;
+    g.gain.setValueAtTime(o.rise ? .001 : vol, t); if (o.rise) g.gain.exponentialRampToValueAtTime(vol, t + dur * .95); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    s.connect(fl); fl.connect(g); g.connect(dst); s.start(t, Math.random() * .5); s.stop(t + dur + .05);
+  }
+  const kick = (d, t, v = 1) => { tone(d, "sine", 150, t, .28, v, { slide: 45, st: .1 }); };
+  const snare = (d, t, v = .7) => { noise(d, t, .16, v * .8, { f: 1800 }); tone(d, "triangle", 190, t, .1, v * .5); };
+  const hat = (d, t, v = .3) => noise(d, t, .04, v, { f: 8000 });
+  const thump = (d, t, f, v = .8) => tone(d, "sine", f, t, .22, v, { slide: f * .7 });
+  const chord = (d, t, ns, type, dur, v, o, strum = 0) => ns.forEach((m, k) => tone(d, type, mf(m), t + k * strum, dur, v / ns.length * 1.6, o));
+  function play(c, d, s, t) {
+    const b = s >> 4, q = s & 15, ch = CH[b], k = c.l.t, i = c.i, det = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 7, oc = i % 3 === 2 ? 12 : 0, on = (...a) => a.includes(q), ev = !(q & 1);
+    let h = true;
+    switch (k) {
+      case "kick": if (on(0, 8, 10)) kick(d, t); else h = false; break;
+      case "snare": if (on(4, 12)) snare(d, t); else h = false; break;
+      case "clap": if (on(4, 12)) { noise(d, t, .09, .6, { type: "bandpass", f: 1500, q: 1.2 }); noise(d, t + .015, .09, .5, { type: "bandpass", f: 1500, q: 1.2 }); } else h = false; break;
+      case "hat": if (ev) hat(d, t, q % 4 ? .22 : .32); else h = false; break;
+      case "shaker": noise(d, t, .05, ev ? .28 : .14, { f: 6000 }); h = ev; break;
+      case "toms": if (b === 3 && q >= 12) thump(d, t, 180 - (q - 12) * 25); else h = false; break;
+      case "oh": if (s === 0) noise(d, t, 1.6, .35, { f: 5000 }); else if (q % 4 === 0) noise(d, t, .2, .16, { f: 7000 }); else h = false; break;
+      case "drumLoop": if (on(0, 8, 11)) kick(d, t, .9); else if (on(4, 12)) snare(d, t, .6); else h = false; if (ev) hat(d, t, .15); break;
+      case "percLoop": if (on(3, 6, 10, 13)) tone(d, "sine", i % 2 ? 620 : 880, t, .07, .5); else h = false; if (ev) noise(d, t, .03, .1, { f: 7000 }); break;
+      case "tabla": if (on(0, 8)) thump(d, t, 90, .9); else if (on(3, 6, 10, 12, 14)) tone(d, "sine", 370, t, .12, .5); else h = false; break;
+      case "dholak": if (on(0, 8)) thump(d, t, 110, .9); else if (on(4, 7, 11, 12)) tone(d, "triangle", 300, t, .1, .5); else h = false; break;
+      case "s808": if (on(0, 10)) tone(d, "sine", mf(ROOT[b] - 12) * 1.5, t, q ? .5 : 1.3, 1, { slide: mf(ROOT[b] - 12), st: .06 }); else h = false; break;
+      case "bassGtr": if (on(0, 6, 8, 14)) tone(d, "triangle", mf(ROOT[b]), t, .4, .9, { lp: 700 }); else h = false; break;
+      case "subBass": if (q === 0) tone(d, "sine", mf(ROOT[b]), t, STEP * 15.5, .8, { sus: 1, a: .03 }); h = q === 0; break;
+      case "acStrum": if (on(0, 4, 6, 8, 12, 14)) chord(d, t, [ch[0] - 12, ...ch, ch[0] + 12].map(m => m + oc), "triangle", .5, q % 8 ? .6 : .9, { lp: 3500, det }, .012); else h = false; break;
+      case "elRhythm": if (on(0, 3, 6, 8, 11, 14)) chord(d, t, [ch[0] - 12, ch[2] - 12, ch[0]], "square", .16, .5, { lp: 1600, det }); else h = false; break;
+      case "acPick": case "pluck": case "sitar": if (ev) tone(d, k === "acPick" ? "triangle" : "sawtooth", mf(ch[((q >> 1) + i) % 3] + 12 + oc + ((q >> 1) % 4 === 3 ? 12 : 0)), t, k === "sitar" ? .5 : .3, .55, { lp: k === "acPick" ? 4000 : 2600, det }); else h = false; break;
+      case "piano": if (on(0, 8)) chord(d, t, [ch[0] - 12, ...ch], "triangle", 1.1, .9, { lp: 3000 }); else h = false; break;
+      case "ePiano": if (on(0, 6)) chord(d, t, ch, "sine", .9, .8, { det }); else h = false; break;
+      case "harmonium": case "organ": case "pad": case "strings": if (q === 0) chord(d, t, ch.map(m => m + (k === "strings" ? 12 : 0) + oc), k === "organ" ? "square" : "sawtooth", STEP * 16, .55, { sus: 1, a: k === "harmonium" || k === "organ" ? .05 : .4, lp: k === "strings" ? 2600 : k === "pad" ? 900 : 1500, det }); h = q === 0; break;
+      case "leadVox": case "dblVox": case "harmVox": { const n = MEL.find(x => x[0] === s); if (n) tone(d, "sawtooth", mf((k === "harmVox" ? third(n[1]) : n[1]) - 12 + (k === "harmVox" && i % 2 ? 12 : 0)), t, n[2] * STEP, .7, { sus: 1, a: .04, lp: 1900, q: 1.5, vib: 1, det: k === "leadVox" ? det : det + 9 }); else h = false; break; }
+      case "adlib": if (s === 28 || s === 60) tone(d, "sawtooth", mf(74), t, .35, .6, { lp: 2200, vib: 1, slide: mf(69), st: .3 }); else h = false; break;
+      case "elLead": case "synLead": case "flute": case "sarangi": { const n = CTR.find(x => x[0] === s); if (n) tone(d, k === "flute" ? "sine" : k === "synLead" ? "square" : "sawtooth", mf(n[1] + (k === "sarangi" ? -12 : 0)), t, n[2] * STEP + .1, .55, { sus: 1, a: k === "synLead" ? .01 : .05, lp: 3000, vib: k !== "synLead", det }); else h = false; break; }
+      case "chop": if ((b & 1) && on(2, 10)) tone(d, "sine", mf(81), t, .09, .5); else h = false; break;
+      case "fx": if (s === 48) noise(d, t, STEP * 16, .4, { type: "bandpass", f: 400, to: 8000, q: 2, rise: 1 }); h = s === 48; break;
+      default: h = false;
+    }
+    if (h) setTimeout(() => { au.hit[c.l.id] = performance.now(); }, Math.max(0, (t - au.ac.currentTime) * 1000));
+  }
+  function auSync() {
+    if (!au.on) return; const A = au.ac, now = A.currentTime, live = new Set();
+    mr.C.forEach(c => { const id = c.l.id; live.add(String(id)); let n = au.nodes[id];
+      if (!n) { n = au.nodes[id] = { g: A.createGain(), p: A.createStereoPanner(), s: A.createGain() }; n.g.gain.value = 0; n.g.connect(n.p); n.p.connect(au.out); n.p.connect(n.s); n.s.connect(au.rev); }
+      const mute = au.solo && mr.sel != null && id !== mr.sel, dB = au.flat ? 0 : c.dB;
+      n.g.gain.setTargetAtTime(mute ? 0 : Math.pow(10, (dB - 9) / 20), now, .03); n.p.pan.setTargetAtTime(au.flat ? 0 : clamp(c.pan, -1, 1), now, .03); n.s.gain.setTargetAtTime(au.flat ? 0 : c.rev * .5, now, .05); });
+    Object.keys(au.nodes).forEach(id => { if (!live.has(id)) { au.nodes[id].g.disconnect(); au.nodes[id].p.disconnect(); au.nodes[id].s.disconnect(); delete au.nodes[id]; } });
+  }
+  function auTick() { const A = au.ac; while (au.next < A.currentTime + .25) { mr.C.forEach(c => { const n = au.nodes[c.l.id]; if (n) play(c, n.g, au.step, au.next); }); au.step = (au.step + 1) % 64; au.next += STEP; } }
+  function auBtns() { el("mrPlay").textContent = au.on ? "■ Stop sound" : "▶ Play sound"; el("mrPlay").classList.toggle("primary", !au.on); el("mrFlat").textContent = au.flat ? "Hear: before mixing" : "Hear: mixed"; el("mrFlat").classList.toggle("primary", au.flat); el("mrSolo").textContent = au.solo ? "Solo: on" : "Solo: off"; el("mrSolo").classList.toggle("primary", au.solo); }
+  function auStop() { if (!au.on) return; au.on = false; clearInterval(au.timer); const A = au.ac, n = au.out; n.gain.setTargetAtTime(0, A.currentTime, .03); setTimeout(() => { if (!au.on) A.suspend(); }, 300); auBtns(); }
+  function auStart() {
+    if (!mr.C.length) { toast("Add some tracks first"); return; }
+    if (!au.ac) { const A = au.ac = new (window.AudioContext || window.webkitAudioContext)(); au.out = A.createGain(); const lim = A.createDynamicsCompressor(); lim.threshold.value = -6; lim.ratio.value = 12; lim.attack.value = .003; lim.release.value = .15; au.out.connect(lim); lim.connect(A.destination);
+      const nb = au.nz = A.createBuffer(1, A.sampleRate, A.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const L = Math.floor(A.sampleRate * 2.2), ir = A.createBuffer(2, L, A.sampleRate); for (let c = 0; c < 2; c++) { const x = ir.getChannelData(c); for (let i = 0; i < L; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / L, 2.6); }
+      au.rev = A.createConvolver(); au.rev.buffer = ir; au.rev.connect(au.out); }
+    au.ac.resume(); au.on = true; au.out.gain.setTargetAtTime(.9, au.ac.currentTime, .03); au.step = 0; au.next = au.ac.currentTime + .08; auSync(); au.timer = setInterval(auTick, 60); auTick(); auBtns();
+    (function loop() { if (!au.on || !mr.open) return; draw(); requestAnimationFrame(loop); })();
+  }
+  el("mrPlay").onclick = () => (au.on ? auStop() : auStart());
+  el("mrFlat").onclick = () => { au.flat = !au.flat; auBtns(); auSync(); };
+  el("mrSolo").onclick = () => { au.solo = !au.solo; if (au.solo && mr.sel == null) toast("Tap a ball to hear it alone"); auBtns(); auSync(); };
+  el("mrBig").onclick = () => { const on = el("mrStage").classList.toggle("mr-big"); el("mrBig").textContent = on ? "Exit full screen" : "Full screen"; draw(); requestAnimationFrame(draw); };
+  window.mr_au = au;
 })();
