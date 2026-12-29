@@ -49,21 +49,21 @@
   };
   /* genre templates: lv overrides the volume level per instrument, rev scales reverb, w scales width */
   const G = {
-    indie: { n: "Hindi acoustic indie-pop", like: "Baarishein, Jo Tum Mere Ho", rev: .8, w: .9, lv: { leadVox: 2, acStrum: 2.5, acPick: 3, kick: 4, snare: 4, drumLoop: 4, bassGtr: 3.5, piano: 3.5, pad: 5, strings: 4.5, synLead: 4.5, percLoop: 4.5 },
+    indie: { refs: [["Baarishein", "Anuv Jain", "Voice and one soft guitar, almost nothing else. The voice is close and nearly dry."], ["Jo Tum Mere Ho", "Anuv Jain", "The voice leads from the first second. Other parts stay quiet behind it."], ["cold/mess", "Prateek Kuhad", "Intimate voice and guitar. Extra layers come in gently and never cover the words."]], n: "Hindi acoustic indie-pop", like: "Baarishein, Jo Tum Mere Ho", rev: .8, w: .9, lv: { leadVox: 2, acStrum: 2.5, acPick: 3, kick: 4, snare: 4, drumLoop: 4, bassGtr: 3.5, piano: 3.5, pad: 5, strings: 4.5, synLead: 4.5, percLoop: 4.5 },
       notes: ["The voice and one guitar carry the song. Everything else sits behind them.", "Keep it sparse. Mute a layer before you EQ it.", "Voice close and fairly dry. Short reverb.", "Kick and snare are soft, at level 4."] },
-    bolly: { n: "Bollywood romantic ballad", like: "Tum Se Hi, Khairiyat", rev: 1.3, w: 1.1, lv: { leadVox: 1.7, strings: 3.5, tabla: 3.5, dholak: 3.5, piano: 3.5, acStrum: 3.5, acPick: 3.5, flute: 3, kick: 3.5, bassGtr: 3.5, harmVox: 4, pad: 4 },
+    bolly: { refs: [["Tum Se Hi", "Mohit Chauhan", "Voice well in front, guitars underneath, a wide and lush backing."], ["Khairiyat", "Arijit Singh", "Voice and guitar up front. Strings swell in the gaps between lines."], ["Channa Mereya", "Arijit Singh", "Starts small and builds to a big, wide chorus. The voice stays on top all the way."]], n: "Bollywood romantic ballad", like: "Tum Se Hi, Khairiyat", rev: 1.3, w: 1.1, lv: { leadVox: 1.7, strings: 3.5, tabla: 3.5, dholak: 3.5, piano: 3.5, acStrum: 3.5, acPick: 3.5, flute: 3, kick: 3.5, bassGtr: 3.5, harmVox: 4, pad: 4 },
       notes: ["The voice is the loudest thing, 2–4 dB above everything else.", "Long hall reverb and a delay on the voice.", "Strings and flute answer the voice in the gaps. Raise them between lines.", "Wide and lush: spread strings and pads far left and right."] },
-    punjabi: { n: "Punjabi pop / hip-hop", like: "Excuses, Tauba Tauba", rev: .7, w: 1, lv: { s808: 2, kick: 2.3, leadVox: 2, snare: 3, clap: 3, hat: 3.5, dblVox: 3.5, adlib: 4, synLead: 3.5, pluck: 3.5, sitar: 3.5, flute: 3.5, subBass: 2.3, dholak: 3 },
+    punjabi: { refs: [["Excuses", "AP Dhillon, Gurinder Gill, Intense", "Heavy bass and beat with a relaxed low voice. Few elements, each one big."], ["Brown Munde", "AP Dhillon, Gurinder Gill, Shinda Kahlon", "Bass and drums as loud as the voice. The low end stays in the centre."], ["Maan Meri Jaan", "King", "The hook vocal sits up front over a simple beat."]], n: "Punjabi pop / hip-hop", like: "Excuses, Tauba Tauba", rev: .7, w: 1, lv: { s808: 2, kick: 2.3, leadVox: 2, snare: 3, clap: 3, hat: 3.5, dblVox: 3.5, adlib: 4, synLead: 3.5, pluck: 3.5, sitar: 3.5, flute: 3.5, subBass: 2.3, dholak: 3 },
       notes: ["The 808 and kick are as loud as the voice.", "Few elements, each one big.", "Voice bright and tuned, with delay throws on last words.", "Hi-hats and percussion spread wide; lows stay in the centre."] },
-    rock: { n: "Rock", like: "", rev: .9, w: 1.2, lv: { elRhythm: 2.5, snare: 2, kick: 2.5, leadVox: 2.5, bassGtr: 3, toms: 3, oh: 3.5, elLead: 2, acStrum: 3.5 },
+    rock: { refs: [["Back in Black", "AC/DC", "One rhythm guitar on each side, drums, bass and voice in the centre."], ["Smells Like Teen Spirit", "Nirvana", "Quiet verse, then a wall of guitars in the chorus. Loud snare."], ["Sadda Haq", "Mohit Chauhan, A.R. Rahman", "Loud guitars, with the voice inside the band instead of far above it."]], n: "Rock", like: "", rev: .9, w: 1.2, lv: { elRhythm: 2.5, snare: 2, kick: 2.5, leadVox: 2.5, bassGtr: 3, toms: 3, oh: 3.5, elLead: 2, acStrum: 3.5 },
       notes: ["A wall of sound: full, with little empty space.", "Record the rhythm guitar twice and pan the two takes hard left and right.", "The snare is loud, at level 2.", "The voice sits inside the band, not on top of it."] },
-    lofi: { n: "Lo-fi / chill", like: "", rev: 1, w: .7, lv: { leadVox: 3, ePiano: 2.5, piano: 2.5, kick: 3, snare: 3.5, drumLoop: 3, bassGtr: 3, subBass: 3, acPick: 3, pad: 4, fx: 5.5 },
+    lofi: { refs: [["Coffee", "beabadoobee", "Soft voice and one guitar, close and narrow, with no bright top end."], ["Lofi Girl radio beats", "various producers", "Soft drums, a warm electric piano, dull highs and a little vinyl noise."]], n: "Lo-fi / chill", like: "", rev: 1, w: .7, lv: { leadVox: 3, ePiano: 2.5, piano: 2.5, kick: 3, snare: 3.5, drumLoop: 3, bassGtr: 3, subBass: 3, acPick: 3, pad: 4, fx: 5.5 },
       notes: ["Low-pass the whole mix around 8–10 kHz for the soft, dull tone.", "Keep it narrow and close.", "Soft drums: no sharp attacks.", "Vinyl noise or room tone very quiet, at level 5–6."] },
-    edm: { n: "Dance / EDM", like: "", rev: 1.1, w: 1.3, lv: { kick: 1.7, subBass: 2.5, s808: 2.5, synLead: 2, leadVox: 2.3, clap: 2.5, snare: 2.5, hat: 3.5, pad: 3.5, pluck: 3, fx: 4 },
+    edm: { refs: [["Titanium", "David Guetta ft. Sia", "Big voice in the verse, then kick and synths take over in the drop."], ["Lean On", "Major Lazer and DJ Snake", "A sparse drop led by one hook sound. Kick and bass stay in the centre."], ["Wake Me Up", "Avicii", "Acoustic guitar and voice in the verse, then a loud kick with wide synths."]], n: "Dance / EDM", like: "", rev: 1.1, w: 1.3, lv: { kick: 1.7, subBass: 2.5, s808: 2.5, synLead: 2, leadVox: 2.3, clap: 2.5, snare: 2.5, hat: 3.5, pad: 3.5, pluck: 3, fx: 4 },
       notes: ["The kick is the loudest thing.", "Duck the bass and pads 4–8 dB each time the kick hits (sidechain).", "Synths wide; everything under 120 Hz in the centre.", "Build with risers, then drop them out."] },
-    sufi: { n: "Sufi / ghazal / qawwali", like: "Hoshwalon Ko Khabar Kya", rev: 1.1, w: .9, lv: { leadVox: 1.7, harmonium: 3, tabla: 2.7, dholak: 2.7, harmVox: 3, clap: 3.5, sarangi: 3.5, flute: 3.5, acStrum: 3.5, kick: 5, bassGtr: 4 },
+    sufi: { refs: [["Hoshwalon Ko Khabar Kya", "Jagjit Singh", "A calm voice in front of a very small band. Lots of space."], ["Kun Faya Kun", "A.R. Rahman, Javed Ali, Mohit Chauhan", "Harmonium and claps near the centre, chorus voices spread around the lead."], ["Afreen Afreen (Coke Studio)", "Rahat Fateh Ali Khan, Momina Mustehsan", "Two voices in front of a live band that sounds natural, not squashed."]], n: "Sufi / ghazal / qawwali", like: "Hoshwalon Ko Khabar Kya", rev: 1.1, w: .9, lv: { leadVox: 1.7, harmonium: 3, tabla: 2.7, dholak: 2.7, harmVox: 3, clap: 3.5, sarangi: 3.5, flute: 3.5, acStrum: 3.5, kick: 5, bassGtr: 4 },
       notes: ["Natural, like sitting in the room with the musicians.", "Light compression only (2:1). Let the voice breathe.", "Chorus voices spread wide and answer the lead.", "Tabla and harmonium stay near the centre, close to the singer."] },
-    live: { n: "Unplugged / jazz", like: "", rev: .8, w: 1, lv: { leadVox: 2, piano: 3, acStrum: 3, acPick: 3, bassGtr: 3, kick: 4.5, snare: 3.5, oh: 3, hat: 3.5, elLead: 2.5 },
+    live: { refs: [["Don't Know Why", "Norah Jones", "Voice and piano up front. Bass and brushed drums stay soft."], ["About a Girl (MTV Unplugged)", "Nirvana", "Acoustic guitars and voice, like sitting in the room."], ["Take Five", "The Dave Brubeck Quartet", "Each player has their own place across the speakers, like a stage."]], n: "Unplugged / jazz", like: "", rev: .8, w: 1, lv: { leadVox: 2, piano: 3, acStrum: 3, acPick: 3, bassGtr: 3, kick: 4.5, snare: 3.5, oh: 3, hat: 3.5, elLead: 2.5 },
       notes: ["Natural, like a live stage. Pan each player where they would stand.", "Almost no compression.", "The kick is barely there, at level 4–5.", "Even volumes: no instrument jumps out."] },
   };
   const SKETCH = [["leadVox", "Audio 12 (your vocal)"], ["percLoop", "Audio 10 (percussion)"], ["acStrum", "Chill Melody Guitar Chords"], ["acStrum", "Prismatic Rhythm Guitar"], ["acPick", "Harmonic Waves Guitar"], ["acPick", "Icy Crystals Guitar"], ["acPick", "Hourglass Guitar"], ["synLead", "Harmonic Waves Synth Lead"], ["pad", "Harmonic Waves Synth Pad"], ["pad", "Simple Foundation"], ["piano", "Studio Grand"], ["bassGtr", "Planetary Body Bass"], ["drumLoop", "Hand in Hand Beat 02"], ["percLoop", "Heart Throb Layers 01"]];
@@ -106,6 +106,20 @@
       }
     }
     return out.slice(0, 6);
+  }
+  function practice() {
+    const C = mr.C, g = G[st().g] || G.indie, out = [], lead = C.find(c => c.l.t === "leadVox");
+    if (lead) { out.push([Math.abs(lead.pan) < .1, "Lead vocal in the centre", "Your lead vocal is off-centre. Almost every released song keeps it in the middle."]);
+      const top = (g.lv.leadVox ?? T.leadVox.lv) <= 2.05, louder = C.filter(c => c !== lead && c.dB > lead.dB + 1.5);
+      if (top) out.push([!louder.length, "Voice is the loudest thing, as in the songs above", `${louder.slice(0, 2).map(c => "<b>" + esc(c.name) + "</b>").join(" and ")} ${louder.length > 1 ? "are" : "is"} louder than your voice. In this style the voice leads.`]); }
+    else out.push([false, "", "There is no lead vocal in this mix yet. Add one so the tool can check the rest against it."]);
+    const low = C.filter(c => c.f < 130 && Math.abs(c.pan) > .15);
+    if (C.some(c => c.f < 130)) out.push([!low.length, "Bass and kick in the centre", `${low.slice(0, 2).map(c => "<b>" + esc(c.name) + "</b>").join(" and ")} ${low.length > 1 ? "are" : "is"} panned to a side. Keep low sounds in the centre so they stay strong on every speaker.`]);
+    const far = C.filter(c => c.moved && (Math.abs(c.dB - c.sdB) > 3 || Math.abs(c.pan - c.sPan) > .3));
+    out.push([!far.length, "Volumes and pans are close to this style", `${far.slice(0, 3).map(c => "<b>" + esc(c.name) + "</b>").join(", ")} ${far.length > 1 ? "are" : "is"} far from what this style usually does. That is fine if you like the sound; press Use suggested on a track to go back.`]);
+    const many = {}; C.forEach(c => { if (c.n >= 5) many[c.t.n] = c.n; }); const mk = Object.keys(many);
+    out.push([!mk.length, "No instrument has too many layers", `${mk.map(k => many[k] + " × " + k.toLowerCase()).join(", ")}. The reference songs use far fewer. Try muting some.`]);
+    return out;
   }
   function groupHelp(c) {
     if (c.n < 2) return "";
@@ -181,6 +195,8 @@
   function paintNotes() {
     const g = G[st().g], cl = clashes(), n = mr.C.length;
     el("mrNotes").innerHTML = `<b>${g.n}</b>${g.like ? ` <span class="dim text-[13px]">· like ${g.like}</span>` : ""}<ul class="pl-5 mt-1 list-disc text-[13px] space-y-0.5">${g.notes.map(x => `<li>${x}</li>`).join("")}</ul>` +
+      `<div class="mt-3 text-[13px]"><b>Songs to listen to</b><ul class="pl-5 mt-1 list-disc space-y-0.5">${g.refs.map(r => `<li><b>${r[0]}</b> · ${r[1]}. ${r[2]}</li>`).join("")}</ul><div class="dim text-xs mt-1">Put one of these on next to your mix and compare by ear. These notes are from general knowledge of the songs, not from measuring them.</div></div>` +
+      (n ? `<div class="mt-3 text-[13px]"><b>Does your mix follow this practice?</b><ul class="mt-1 space-y-0.5">${practice().map(x => `<li class="${x[0] ? "good" : "warn"}">${x[0] ? "✓ " + x[1] : "✗ " + x[2]}</li>`).join("")}</ul></div>` : "") +
       (n ? `<div class="mt-2 text-[13px]"><b>Crowd check</b> · ${n} track${n === 1 ? "" : "s"}` + (cl.length ? `<ul class="pl-5 mt-1 list-disc space-y-0.5">${cl.map(x => `<li>${x}</li>`).join("")}</ul>` : ` <span class="good">· nothing sits on top of anything else ✓</span>`) + "</div>" : "");
   }
   function paintDetail() {
