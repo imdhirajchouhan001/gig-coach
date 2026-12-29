@@ -88,9 +88,11 @@
       let pan = 0, wide = 0;
       if (n === 1) { if (t.st) wide = Math.min(1, t.w * g.w); else pan = clamp(t.s * g.w, -1, 1); }
       else if (t.w) { const W = Math.min(1, t.w * g.w), j = i % 2 ? n - 1 - (i - 1) / 2 : i / 2; pan = -W + 2 * W * j / (n - 1); }
-      const dB = -(lv - 2) * 4.5 + (n > 1 ? -6 * Math.log10(n) - (i >= 2 ? 2 : 0) : 0);
+      let dB = -(lv - 2) * 4.5 + (n > 1 ? -6 * Math.log10(n) - (i >= 2 ? 2 : 0) : 0);
+      const sPan = pan, sdB = dB, moved = l.p != null || l.d != null;
+      if (l.p != null) pan = l.p; if (l.d != null) dB = l.d;
       const f = t.f * Math.pow(2, n > 1 ? ((i % 3) - 1) * .12 : 0);
-      return { l, t, n, i, lv: 2 - dB / 4.5, base: lv, pan, wide, dB, f, h: clamp(Math.log(f / 40) / Math.log(12000 / 40), 0, 1), z: clamp((4.5 - dB) / 27, 0, 1), rev: clamp(t.rev * g.rev, 0, 1), name: l.name || t.n + (n > 1 ? " " + (i + 1) : "") };
+      return { l, t, n, i, sPan, sdB, moved, lv: 2 - dB / 4.5, base: lv, pan, wide, dB, f, h: clamp(Math.log(f / 40) / Math.log(12000 / 40), 0, 1), z: clamp((4.5 - dB) / 27, 0, 1), rev: clamp(t.rev * g.rev, 0, 1), name: l.name || t.n + (n > 1 ? " " + (i + 1) : "") };
     });
   }
   function clashes() {
@@ -135,7 +137,7 @@
       <div class="card !m-0"><b>Add tracks</b><div class="dim text-xs mb-1">Press + once for every layer you have.</div><div id="mrAdd"></div></div>
       <div class="grid grid-cols-[minmax(0,1fr)] gap-3 min-w-0">
         <div class="card !m-0 !p-2"><canvas id="mrCanvas" class="w-full h-[52vh] min-h-[300px] touch-none cursor-grab" aria-label="3D picture of the mix"></canvas>
-          <div class="row justify-between flex-wrap gap-2 px-1 mt-1 text-xs dim"><span>Drag to turn the room all the way round. Tap a ball to see its settings.</span><span class="row gap-2"><button class="btn sm" id="mrFront">Front view</button><button class="btn sm" id="mrTop">Top view</button><button class="btn sm" id="mrBack">Back view</button><button class="btn sm" id="mrAngle">3D view</button><button class="btn sm" id="mrSpin">Spin</button></span></div>
+          <div class="row justify-between flex-wrap gap-2 px-1 mt-1 text-xs dim"><span>Drag a ball to move it: left–right changes its pan, front–back changes its volume. Top view is easiest for volume. Drag empty space to turn the room.</span><span class="row gap-2"><button class="btn sm" id="mrReset">Reset positions</button><button class="btn sm" id="mrFront">Front view</button><button class="btn sm" id="mrTop">Top view</button><button class="btn sm" id="mrBack">Back view</button><button class="btn sm" id="mrAngle">3D view</button><button class="btn sm" id="mrSpin">Spin</button></span></div>
           <div id="mrLegend" class="flex flex-wrap gap-x-3 gap-y-1 px-1 mt-2 text-xs dim"></div></div>
         <div class="card !m-0" id="mrNotes"></div>
       </div>
@@ -156,6 +158,8 @@
   window.mr_add = t => { if (st().L.length >= 60) { toast("60 tracks is the limit here"); return; } mr.sel = add(t); keep(); paint(); };
   window.mr_sub = t => { const L = st().L; for (let i = L.length - 1; i >= 0; i--) if (L[i].t === t) { if (mr.sel === L[i].id) mr.sel = null; L.splice(i, 1); break; } keep(); paint(); };
   window.mr_sel = id => { mr.sel = id; paintDetail(); paintSheet(); draw(); };
+  window.mr_reset = id => { const l = st().L.find(x => x.id === id); if (l) { delete l.p; delete l.d; } keep(); paint(); };
+  el("mrReset").onclick = () => { st().L.forEach(l => { delete l.p; delete l.d; }); keep(); paint(); };
   window.mr_del = id => { st().L = st().L.filter(l => l.id !== id); mr.sel = null; keep(); paint(); };
   window.mr_name = (id, v) => { const l = st().L.find(x => x.id === id); if (!l) return; if (v.trim()) l.name = v.trim().slice(0, 40); else delete l.name; keep(); compute(); paintSheet(); draw(); };
   const view = (y, p) => { mr.yaw = y; mr.pitch = p; draw(); };
@@ -185,8 +189,9 @@
     const row = (k, v) => `<div class="grid grid-cols-[92px_minmax(0,1fr)] gap-2 py-1.5 border-b border-line text-[13px]"><span class="dim">${k}</span><span>${v}</span></div>`;
     d.innerHTML = `<div class="row gap-2"><i class="inline-block w-3 h-3 rounded-full shrink-0" style="background:${CAT[c.t.c][1]}"></i><input id="mrName" aria-label="Track name" class="!p-1.5 font-semibold" value="${esc(c.name)}" onchange="mr_name(${c.l.id},this.value)"></div>
       <div class="dim text-xs mt-1">${c.t.n} · ${CAT[c.t.c][0]}</div>
-      <div class="mt-2">${row("Volume", `<b>${lvTxt(c.lv)}</b> · ${dbTxt(c.dB)}${c.l.t === "leadVox" && c.n === 1 ? "" : " against the lead vocal"}`)}${row("Pan", c.wide ? `<b>Stereo, ${Math.round(c.wide * 100)}% wide</b> · leave the pan at 0` : `<b>${panTxt(c.pan)}</b>`)}${row("High-pass", c.t.hp)}${row("EQ cut", c.t.cut)}${row("EQ boost", c.t.boost)}${row("Compressor", c.t.comp)}${row("Space", `${c.t.fx}${c.rev > .05 ? ` · reverb send about ${Math.round(-26 + c.rev * 18)} dB` : ""}`)}${row("Sits at", `around ${hz(c.t.f)} · ${c.z < .3 ? "front of the room" : c.z < .55 ? "middle of the room" : "back of the room"}`)}</div>
+      <div class="mt-2">${row("Volume", `<b>${lvTxt(c.lv)}</b> · ${dbTxt(c.dB)}${c.l.t === "leadVox" && c.n === 1 ? "" : " against the lead vocal"}`)}${row("Pan", c.wide ? `<b>Stereo, ${Math.round(c.wide * 100)}% wide</b> · ${Math.abs(c.pan) < .01 ? "leave the pan at 0" : panTxt(c.pan)}` : `<b>${panTxt(c.pan)}</b>`)}${row("High-pass", c.t.hp)}${row("EQ cut", c.t.cut)}${row("EQ boost", c.t.boost)}${row("Compressor", c.t.comp)}${row("Space", `${c.t.fx}${c.rev > .05 ? ` · reverb send about ${Math.round(-26 + c.rev * 18)} dB` : ""}`)}${row("Sits at", `around ${hz(c.t.f)} · ${c.z < .3 ? "front of the room" : c.z < .55 ? "middle of the room" : "back of the room"}`)}</div>
       ${groupHelp(c)}
+      ${c.moved ? `<div class="take mt-2 text-[13px]"><b>You moved this track.</b> The style suggests ${dbTxt(c.sdB).replace(" (same as the lead)", "")} and ${panTxt(c.sPan).split(" · ")[0].toLowerCase()}. <button class="btn sm ml-1" onclick="mr_reset(${c.l.id})">Use suggested</button></div>` : ""}
       <div class="row justify-between mt-3"><button class="btn sm" onclick="mr_add('${c.l.t}')">Add another ${c.t.n.toLowerCase()}</button><button class="btn sm" onclick="mr_del(${c.l.id})">Remove</button></div>`;
   }
   function paintSheet() {
@@ -236,10 +241,19 @@
     if (!mr.C.length) { g.fillStyle = tc("dim", 1); g.font = `${15 * dpr}px system-ui,sans-serif`; g.textAlign = "center"; g.fillText("Your mix is empty. Add tracks on the left.", W / 2, H / 2); }
   }
   const cv = el("mrCanvas"); let dragP = null;
-  cv.addEventListener("pointerdown", e => { dragP = { x: e.clientX, y: e.clientY, yaw: mr.yaw, pitch: mr.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener("pointermove", e => { if (!dragP) return; const dx = e.clientX - dragP.x, dy = e.clientY - dragP.y; if (Math.abs(dx) + Math.abs(dy) > 5) dragP.moved = true; if (dragP.moved) { mr.yaw = dragP.yaw + dx * .008; mr.pitch = clamp(dragP.pitch + dy * .008, -1.5, 1.5); draw(); } });
-  cv.addEventListener("pointerup", e => { const d = dragP; dragP = null; if (!d || d.moved) return; const r = cv.getBoundingClientRect(), k = cv.width / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k; let hit = null;
-    for (let i = mr.pts.length - 1; i >= 0; i--) { const o = mr.pts[i]; if (Math.hypot(o.x - x, o.y - y) <= o.r + 6 * k) { hit = o; break; } } if (hit) mr_sel(hit.c.l.id); });
+  const at = e => { const r = cv.getBoundingClientRect(), k = cv.width / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k; for (let i = mr.pts.length - 1; i >= 0; i--) { const o = mr.pts[i]; if (Math.hypot(o.x - x, o.y - y) <= o.r + 6 * k) return o; } return null; };
+  cv.addEventListener("pointerdown", e => { const o = at(e); dragP = { x: e.clientX, y: e.clientY, yaw: mr.yaw, pitch: mr.pitch, moved: false };
+    if (o) { const W = cv.width, H = cv.height, p0 = proj(...o.q, W, H), px = proj(o.q[0] + 1.25, o.q[1], o.q[2], W, H), pz = proj(o.q[0], o.q[1], o.q[2] + 1.7, W, H);
+      dragP.ball = { l: o.c.l, pan: o.c.pan, z: o.c.z, ex: [px[0] - p0[0], px[1] - p0[1]], ez: [pz[0] - p0[0], pz[1] - p0[1]], k: W / cv.getBoundingClientRect().width }; if (mr.sel !== o.c.l.id) mr_sel(o.c.l.id); }
+    cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => { if (!dragP) { cv.style.cursor = at(e) ? "move" : "grab"; return; } const dx = e.clientX - dragP.x, dy = e.clientY - dragP.y; if (Math.abs(dx) + Math.abs(dy) > 5) dragP.moved = true; if (!dragP.moved) return;
+    const b = dragP.ball; if (!b) { mr.yaw = dragP.yaw + dx * .008; mr.pitch = clamp(dragP.pitch + dy * .008, -1.5, 1.5); draw(); return; }
+    const X = dx * b.k, Y = dy * b.k, ex = b.ex, ez = b.ez, lx = Math.hypot(...ex), lz = Math.hypot(...ez), det = ex[0] * ez[1] - ex[1] * ez[0]; let da = 0, dz = 0;
+    if (Math.abs(det) > .25 * lx * lz && lz > .35 * lx) { da = (X * ez[1] - Y * ez[0]) / det; dz = (ex[0] * Y - ex[1] * X) / det; }
+    else if (lx >= lz) da = (X * ex[0] + Y * ex[1]) / (lx * lx); else dz = (X * ez[0] + Y * ez[1]) / (lz * lz);
+    if (da) { const v = clamp(b.pan + da, -1, 1); b.l.p = Math.abs(v) < .04 ? 0 : v; } if (dz) b.l.d = Math.round((4.5 - 27 * clamp(b.z + dz, 0, 1)) * 2) / 2;
+    compute(); draw(); paintDetail(); });
+  cv.addEventListener("pointerup", () => { const d = dragP; dragP = null; if (d && d.ball && d.moved) { keep(); paint(); } });
   cv.addEventListener("pointercancel", () => { dragP = null; });
 
   function paint() { compute(); el("mrGenre").value = st().g; paintAdd(); paintNotes(); paintDetail(); paintSheet(); draw();
