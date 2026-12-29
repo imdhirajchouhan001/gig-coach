@@ -135,7 +135,7 @@
       <div class="card !m-0"><b>Add tracks</b><div class="dim text-xs mb-1">Press + once for every layer you have.</div><div id="mrAdd"></div></div>
       <div class="grid grid-cols-[minmax(0,1fr)] gap-3 min-w-0">
         <div class="card !m-0 !p-2"><canvas id="mrCanvas" class="w-full h-[52vh] min-h-[300px] touch-none cursor-grab" aria-label="3D picture of the mix"></canvas>
-          <div class="row justify-between flex-wrap gap-2 px-1 mt-1 text-xs dim"><span>Drag to turn the room. Tap a ball to see its settings.</span><span class="row gap-2"><button class="btn sm" id="mrFront">Front view</button><button class="btn sm" id="mrTop">Top view</button><button class="btn sm" id="mrAngle">3D view</button></span></div>
+          <div class="row justify-between flex-wrap gap-2 px-1 mt-1 text-xs dim"><span>Drag to turn the room all the way round. Tap a ball to see its settings.</span><span class="row gap-2"><button class="btn sm" id="mrFront">Front view</button><button class="btn sm" id="mrTop">Top view</button><button class="btn sm" id="mrBack">Back view</button><button class="btn sm" id="mrAngle">3D view</button><button class="btn sm" id="mrSpin">Spin</button></span></div>
           <div id="mrLegend" class="flex flex-wrap gap-x-3 gap-y-1 px-1 mt-2 text-xs dim"></div></div>
         <div class="card !m-0" id="mrNotes"></div>
       </div>
@@ -159,7 +159,8 @@
   window.mr_del = id => { st().L = st().L.filter(l => l.id !== id); mr.sel = null; keep(); paint(); };
   window.mr_name = (id, v) => { const l = st().L.find(x => x.id === id); if (!l) return; if (v.trim()) l.name = v.trim().slice(0, 40); else delete l.name; keep(); compute(); paintSheet(); draw(); };
   const view = (y, p) => { mr.yaw = y; mr.pitch = p; draw(); };
-  el("mrFront").onclick = () => view(0, 0); el("mrTop").onclick = () => view(0, 1.25); el("mrAngle").onclick = () => view(.42, .2);
+  el("mrFront").onclick = () => view(0, 0); el("mrTop").onclick = () => view(0, 1.25); el("mrAngle").onclick = () => view(.42, .2); el("mrBack").onclick = () => view(Math.PI, .15);
+  let spin = null; el("mrSpin").onclick = () => { if (spin) { clearInterval(spin); spin = null; } else spin = setInterval(() => { if (!mr.open || dragP) return; mr.yaw += .012; draw(); }, 33); el("mrSpin").textContent = spin ? "Stop" : "Spin"; };
   el("mrCopy").onclick = () => {
     const g = G[st().g], txt = "Mix plan · " + g.n + "\n\n" + mr.C.map(c => `${c.name} [${CAT[c.t.c][0]}]\n  Volume: ${lvTxt(c.lv)}, ${dbTxt(c.dB)} against the lead vocal\n  Pan: ${c.wide ? "Stereo, " + Math.round(c.wide * 100) + "% wide" : panTxt(c.pan)}\n  High-pass: ${c.t.hp}\n  Cut: ${c.t.cut}\n  Boost: ${c.t.boost}\n  Compressor: ${c.t.comp}\n  Space: ${c.t.fx}`).join("\n\n");
     navigator.clipboard.writeText(txt).then(() => toast("Mix plan copied"), () => toast("Copy was blocked by the browser"));
@@ -236,7 +237,7 @@
   }
   const cv = el("mrCanvas"); let dragP = null;
   cv.addEventListener("pointerdown", e => { dragP = { x: e.clientX, y: e.clientY, yaw: mr.yaw, pitch: mr.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener("pointermove", e => { if (!dragP) return; const dx = e.clientX - dragP.x, dy = e.clientY - dragP.y; if (Math.abs(dx) + Math.abs(dy) > 5) dragP.moved = true; if (dragP.moved) { mr.yaw = clamp(dragP.yaw + dx * .008, -1.3, 1.3); mr.pitch = clamp(dragP.pitch + dy * .008, -.2, 1.35); draw(); } });
+  cv.addEventListener("pointermove", e => { if (!dragP) return; const dx = e.clientX - dragP.x, dy = e.clientY - dragP.y; if (Math.abs(dx) + Math.abs(dy) > 5) dragP.moved = true; if (dragP.moved) { mr.yaw = dragP.yaw + dx * .008; mr.pitch = clamp(dragP.pitch + dy * .008, -1.5, 1.5); draw(); } });
   cv.addEventListener("pointerup", e => { const d = dragP; dragP = null; if (!d || d.moved) return; const r = cv.getBoundingClientRect(), k = cv.width / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k; let hit = null;
     for (let i = mr.pts.length - 1; i >= 0; i--) { const o = mr.pts[i]; if (Math.hypot(o.x - x, o.y - y) <= o.r + 6 * k) { hit = o; break; } } if (hit) mr_sel(hit.c.l.id); });
   cv.addEventListener("pointercancel", () => { dragP = null; });
