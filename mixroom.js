@@ -72,6 +72,32 @@
   let tmp = null;
   const st = () => { const m = S ? (S.mix = S.mix || tmp || { g: "indie", L: [], k: 1 }) : (tmp = tmp || { g: "indie", L: [], k: 1 }); return m; };
   const keep = () => { if (S) save(); };
+  const FILES = {};
+  /* benchmark songs: the usual layers of well-known recordings, from general knowledge of them (not measured) */
+  const BM = {
+    badguy: ["Bad Guy", "Billie Eilish", "lofi", ["leadVox", "dblVox", "harmVox", "subBass", "kick", "clap", "hat", "synLead"], ["Only about eight layers. Nothing is there that you would not miss.", "Finger snaps do the snare's job, so the middle stays empty for the whispered voice.", "The bass and the voice are both dry and close. No big reverb.", "The synth hook only plays when the voice stops."]],
+    blinding: ["Blinding Lights", "The Weeknd", "edm", ["leadVox", "harmVox", "synLead", "pad", "subBass", "kick", "snare", "hat"], ["The synth hook and the voice take turns. They never fight for the same moment.", "A big 1980s-style reverb on the snare, while the kick and bass stay dry.", "Pads are wide and quiet; they fill the sides, not the middle."]],
+    someone: ["Someone You Loved", "Lewis Capaldi", "bolly", ["leadVox", "piano", "harmVox", "strings"], ["Almost only piano and voice. The voice carries everything.", "Extra layers arrive late and quietly, to lift the last chorus.", "With so few layers, each can be full-range. Less EQ cutting is needed."]],
+    shape: ["Shape of You", "Ed Sheeran", "punjabi", ["leadVox", "harmVox", "pluck", "kick", "clap", "percLoop", "bassGtr", "acStrum"], ["Built from a few short loops. One plucked riff runs through the whole song.", "Layers are added and removed every section instead of all playing at once.", "The percussion is light, so the voice can stay relaxed and still be on top."]],
+    perfect: ["Perfect", "Ed Sheeran", "bolly", ["leadVox", "harmVox", "acStrum", "elRhythm", "piano", "strings", "bassGtr", "kick", "snare"], ["Starts with voice and guitar, then strings and drums join for the big ending.", "Strings sit wide and behind. They swell between vocal lines.", "Drums stay soft all the way, so it remains a ballad."]],
+    lether: ["Let Her Go", "Passenger", "indie", ["leadVox", "acPick", "acStrum", "piano", "strings", "bassGtr", "kick", "shaker"], ["A picked acoustic guitar is the second lead, right next to the voice.", "Strings and piano stay low and wide.", "Drums are tiny: a soft kick and shaker, no loud snare."]],
+    riptide: ["Riptide", "Vance Joy", "indie", ["leadVox", "harmVox", "acStrum", "kick", "clap", "shaker", "bassGtr"], ["One strummed ukulele drives the song from start to end.", "A simple kick and claps on top. The drum part is almost a stomp.", "Backing voices only come in for the chorus, spread wide."]],
+    wonderwall: ["Wonderwall", "Oasis", "rock", ["leadVox", "acStrum", "acStrum", "acStrum", "bassGtr", "kick", "snare", "oh", "sarangi", "piano"], ["Several strummed acoustic guitars stacked and spread left and right as one wall.", "A cello line fills the low-middle under the guitars.", "The voice sits inside the guitars, slightly dry and forward."]],
+    teenspirit: ["Smells Like Teen Spirit", "Nirvana", "rock", ["leadVox", "dblVox", "elRhythm", "elRhythm", "elLead", "bassGtr", "kick", "snare", "toms", "oh"], ["Quiet verse: bass, drums and a thin guitar. Loud chorus: doubled distorted guitars left and right.", "The contrast between sections does the work, not extra layers.", "The voice is doubled in the chorus to match the size of the guitars."]],
+    doiwanna: ["Do I Wanna Know?", "Arctic Monkeys", "rock", ["leadVox", "harmVox", "harmVox", "elLead", "elRhythm", "bassGtr", "kick", "clap"], ["The guitar riff plays the same tune the voice sings, so they act as one layer.", "A slow, heavy kick and clap with lots of space between hits.", "High falsetto backing voices sit far left and right, away from the low lead."]],
+    billiejean: ["Billie Jean", "Michael Jackson", "edm", ["leadVox", "harmVox", "bassGtr", "kick", "snare", "hat", "shaker", "ePiano", "strings", "elRhythm"], ["Drums and bass alone open the song, and they are the foundation all the way.", "Each part has its own small space: short chords, a tiny guitar, strings that come and go.", "Lots of layers, but each plays very little. That is why it sounds clear."]],
+    lose: ["Lose Yourself", "Eminem", "punjabi", ["leadVox", "dblVox", "elRhythm", "piano", "strings", "bassGtr", "kick", "snare", "hat"], ["A chugging guitar and a piano figure repeat under the whole verse.", "The voice is loud, dry and in front. Every word must be heard.", "Strings rise slowly to build tension into the chorus."]],
+    humble: ["HUMBLE.", "Kendrick Lamar", "punjabi", ["leadVox", "adlib", "piano", "s808", "kick", "clap", "hat"], ["One piano riff, an 808 and drums. That is nearly the whole beat.", "Big gaps between sounds make each hit feel huge.", "Ad-libs answer the main voice from the sides."]],
+    takeme: ["Take Me to Church", "Hozier", "sufi", ["leadVox", "harmVox", "harmVox", "harmVox", "piano", "organ", "bassGtr", "kick", "clap"], ["Piano and voice in the verse, then a choir of stacked voices in the chorus.", "The choir is wide and has more reverb, so it sounds like a hall behind the lead.", "The drums are heavy but slow, leaving room for the voices."]],
+    lovely: ["Lovely", "Billie Eilish and Khalid", "bolly", ["leadVox", "leadVox", "harmVox", "piano", "strings", "subBass", "percLoop"], ["Two lead voices share the centre and take turns, then sing together.", "Piano and strings carry the harmony. Very little percussion.", "Long reverb is part of the sound here; it suits a slow, sad song."]],
+    drivers: ["Drivers License", "Olivia Rodrigo", "bolly", ["leadVox", "harmVox", "harmVox", "harmVox", "piano", "pad", "subBass", "kick", "clap"], ["Starts with piano and one voice, then grows to a big stack of harmony voices in the bridge.", "The growth comes from adding voices, not instruments.", "Low sub bass enters late to make the last section feel bigger."]],
+    tumhiho: ["Tum Hi Ho", "Arijit Singh", "bolly", ["leadVox", "piano", "strings", "pad", "bassGtr", "kick", "snare", "acPick"], ["Piano and voice open the song. The voice is clearly the loudest thing.", "Strings swell in the gaps and in the chorus.", "Drums come in late and stay behind the voice."]],
+    channa: ["Channa Mereya", "Arijit Singh", "bolly", ["leadVox", "harmVox", "harmVox", "acStrum", "acPick", "strings", "dholak", "shaker", "bassGtr"], ["Begins small with guitar and voice, then builds to a large chorus with group voices.", "Indian percussion gives the pulse instead of a drum kit.", "The lead voice stays on top even at the loudest point."]],
+    kunfaya: ["Kun Faya Kun", "A.R. Rahman, Javed Ali, Mohit Chauhan", "sufi", ["leadVox", "leadVox", "harmVox", "harmVox", "harmonium", "acStrum", "tabla", "dholak", "clap"], ["Harmonium, claps and hand percussion, like a live qawwali group.", "Several singers: the leads in the middle, the chorus spread around them.", "It sounds natural and open, not heavily squashed."]],
+    baarishein: ["Baarishein", "Anuv Jain", "indie", ["leadVox", "acPick", "harmVox"], ["Voice and one softly played instrument. Almost nothing else.", "With so little in the mix, the voice can be close, quiet and dry.", "This is the model for a sparse mix: fewer layers, not better EQ."]],
+    excuses: ["Excuses", "AP Dhillon, Gurinder Gill, Intense", "punjabi", ["leadVox", "dblVox", "adlib", "pluck", "s808", "kick", "clap", "hat"], ["A short melodic loop, an 808 and drums. Few elements, each one big.", "The low voice sits relaxed on top of a heavy low end.", "The 808 and kick stay in the centre; hats and ad-libs go wide."]],
+    maan: ["Maan Meri Jaan", "King", "punjabi", ["leadVox", "harmVox", "acPick", "pad", "s808", "kick", "clap", "hat"], ["A guitar loop and a simple beat leave the hook vocal in front.", "The chorus adds harmony voices instead of new instruments.", "Low end is one bass sound, kept in the centre."]],
+  };
   const mr = { open: false, sel: null, yaw: .42, pitch: .2, C: [], pts: [] };
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const hz = f => (f >= 1000 ? (f / 1000).toFixed(f % 1000 ? 1 : 0) + " kHz" : Math.round(f) + " Hz");
@@ -91,7 +117,7 @@
       let dB = -(lv - 2) * 4.5 + (n > 1 ? -10 * Math.log10(n) - (i >= 2 ? 2 : 0) : 0);
       const sPan = pan, sdB = dB, moved = l.p != null || l.d != null;
       if (l.p != null) pan = l.p; if (l.d != null) dB = l.d;
-      const f = t.f * Math.pow(2, n > 1 ? ((i % 3) - 1) * .12 : 0);
+      const f = FILES[l.id] && FILES[l.id].cent > 30 ? FILES[l.id].cent : t.f * Math.pow(2, n > 1 ? ((i % 3) - 1) * .12 : 0);
       return { l, t, n, i, sPan, sdB, moved, lv: 2 - dB / 4.5, base: lv, pan, wide, dB, f, h: clamp(Math.log(f / 40) / Math.log(12000 / 40), 0, 1), z: clamp((4.5 - dB) / 27, 0, 1), rev: clamp(t.rev * g.rev, 0, 1), name: l.name || t.n + (n > 1 ? " " + (i + 1) : "") };
     });
   }
@@ -141,7 +167,7 @@
       <div><h2 class="m-0 text-xl">Mix room</h2><div class="dim text-[13px]">Left–right is pan. Front is loud, back is quiet. High sounds sit high, low sounds sit low.</div></div>
       <div class="row flex-wrap gap-2">
         <label class="row gap-1 text-[13px]">Song style <select id="mrGenre" class="!w-auto"></select></label>
-        <button class="btn sm" id="mrSketch">Load my Logic sketch</button>
+        <label class="row gap-1 text-[13px]">Benchmark song <select id="mrBm" class="!w-auto max-w-[190px]"></select></label><label class="btn sm primary cursor-pointer">Upload my sounds<input id="mrUp" type="file" multiple accept="audio/*,.aif,.aiff,.wav,.mp3,.m4a" class="hidden"></label><button class="btn sm" id="mrSketch">Load my Logic sketch</button>
         <button class="btn sm" id="mrBand">Basic band</button>
         <button class="btn sm" id="mrClear">Clear</button>
         <button class="btn sm primary" id="mrClose">Close</button>
@@ -150,7 +176,7 @@
     <div class="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[280px_minmax(0,1fr)_340px] items-start">
       <div class="card !m-0"><b>Add tracks</b><div class="dim text-xs mb-1">Press + once for every layer you have.</div><div id="mrAdd"></div></div>
       <div class="grid grid-cols-[minmax(0,1fr)] gap-3 min-w-0">
-        <div class="card !m-0 !p-2" id="mrStage"><div class="row flex-wrap gap-2 px-1 mb-2"><button class="btn sm primary" id="mrPlay">▶ Play sound</button><button class="btn sm" id="mrFlat">Hear: mixed</button><button class="btn sm" id="mrSolo">Solo: off</button><span class="dim text-xs">A demo band plays your tracks. Drag a ball and listen to it move.</span><button class="btn sm ml-auto" id="mrBig">Full screen</button></div><canvas id="mrCanvas" class="w-full h-[52vh] min-h-[300px] touch-none cursor-grab" aria-label="3D picture of the mix"></canvas>
+        <div class="card !m-0 !p-2" id="mrStage"><div class="row flex-wrap gap-2 px-1 mb-2"><button class="btn sm primary" id="mrPlay">▶ Play sound</button><button class="btn sm" id="mrFlat">Hear: mixed</button><button class="btn sm" id="mrSolo">Solo: off</button><span class="dim text-xs" id="mrSrc">A demo band plays your tracks. Drag a ball and listen to it move.</span><button class="btn sm ml-auto" id="mrBig">Full screen</button></div><canvas id="mrCanvas" class="w-full h-[52vh] min-h-[300px] touch-none cursor-grab" aria-label="3D picture of the mix"></canvas>
           <div class="row justify-between flex-wrap gap-2 px-1 mt-1 text-xs dim"><span>Drag a ball to move it: left–right changes its pan, front–back changes its volume. Top view is easiest for volume. Drag empty space to turn the room.</span><span class="row gap-2"><button class="btn sm" id="mrReset">Reset positions</button><button class="btn sm" id="mrFront">Front view</button><button class="btn sm" id="mrTop">Top view</button><button class="btn sm" id="mrBack">Back view</button><button class="btn sm" id="mrAngle">3D view</button><button class="btn sm" id="mrSpin">Spin</button></span></div>
           <div id="mrLegend" class="flex flex-wrap gap-x-3 gap-y-1 px-1 mt-2 text-xs dim"></div></div>
         <div class="card !m-0" id="mrNotes"></div>
@@ -166,16 +192,18 @@
   el("mrGenre").innerHTML = Object.entries(G).map(([k, g]) => `<option value="${k}">${g.n}</option>`).join("");
   el("mrGenre").onchange = e => { st().g = e.target.value; keep(); paint(); };
   el("mrClose").onclick = () => mrShow(false);
-  el("mrClear").onclick = () => { st().L = []; mr.sel = null; keep(); paint(); };
+  el("mrBm").innerHTML = '<option value="">Choose a song…</option>' + Object.entries(BM).map(([k, b]) => `<option value="${k}">${b[0]} · ${b[1].split(",")[0]}</option>`).join("");
+  el("mrBm").onchange = e => { const k = e.target.value, b = BM[k]; if (!b) { delete st().bm; keep(); paint(); return; } if (st().L.length && !confirm(`Replace your current tracks with the layers of "${b[0]}"?`)) { e.target.value = st().bm || ""; return; } st().L.forEach(l => dropFile(l.id)); st().L = []; st().g = b[2]; st().bm = k; b[3].forEach(t => add(t)); mr.sel = st().L[0].id; keep(); paint(); if (au.on) fileStart(); };
+  el("mrClear").onclick = () => { st().L.forEach(l => dropFile(l.id)); delete st().bm; st().L = []; mr.sel = null; keep(); paint(); };
   const add = (t, name) => { const m = st(); m.k = (m.k || 1) + 1; m.L.push({ id: m.k, t, ...(name ? { name } : {}) }); return m.k; };
-  el("mrSketch").onclick = () => { st().L = []; st().g = "indie"; SKETCH.forEach(x => add(x[0], x[1])); mr.sel = st().L[0].id; keep(); paint(); };
+  el("mrSketch").onclick = () => { st().L.forEach(l => dropFile(l.id)); delete st().bm; st().L = []; st().g = "indie"; SKETCH.forEach(x => add(x[0], x[1])); mr.sel = st().L[0].id; keep(); paint(); };
   el("mrBand").onclick = () => { st().L = []; BAND.forEach(t => add(t)); mr.sel = st().L[0].id; keep(); paint(); };
   window.mr_add = t => { if (st().L.length >= 60) { toast("60 tracks is the limit here"); return; } mr.sel = add(t); keep(); paint(); };
   window.mr_sub = t => { const L = st().L; for (let i = L.length - 1; i >= 0; i--) if (L[i].t === t) { if (mr.sel === L[i].id) mr.sel = null; L.splice(i, 1); break; } keep(); paint(); };
   window.mr_sel = id => { mr.sel = id; paintDetail(); paintSheet(); draw(); };
   window.mr_reset = id => { const l = st().L.find(x => x.id === id); if (l) { delete l.p; delete l.d; } keep(); paint(); };
   el("mrReset").onclick = () => { st().L.forEach(l => { delete l.p; delete l.d; }); keep(); paint(); };
-  window.mr_del = id => { st().L = st().L.filter(l => l.id !== id); mr.sel = null; keep(); paint(); };
+  window.mr_del = id => { dropFile(id); st().L = st().L.filter(l => l.id !== id); mr.sel = null; keep(); paint(); };
   window.mr_name = (id, v) => { const l = st().L.find(x => x.id === id); if (!l) return; if (v.trim()) l.name = v.trim().slice(0, 40); else delete l.name; keep(); compute(); paintSheet(); draw(); };
   const view = (y, p) => { mr.yaw = y; mr.pitch = p; draw(); };
   el("mrFront").onclick = () => view(0, 0); el("mrTop").onclick = () => view(0, 1.25); el("mrAngle").onclick = () => view(.42, .2); el("mrBack").onclick = () => view(Math.PI, .15);
@@ -195,6 +223,7 @@
   function paintNotes() {
     const g = G[st().g], cl = clashes(), n = mr.C.length;
     el("mrNotes").innerHTML = `<b>${g.n}</b>${g.like ? ` <span class="dim text-[13px]">· like ${g.like}</span>` : ""}<ul class="pl-5 mt-1 list-disc text-[13px] space-y-0.5">${g.notes.map(x => `<li>${x}</li>`).join("")}</ul>` +
+      (BM[st().bm] ? `<div class="take mt-3 text-[13px]"><b>Benchmark: ${BM[st().bm][0]}</b> · ${BM[st().bm][1]}<div class="mt-1">Its usual layers are loaded in the room (${BM[st().bm][3].length} tracks). How this song manages them:</div><ul class="pl-5 mt-1 list-disc space-y-0.5">${BM[st().bm][4].map(x => `<li>${x}</li>`).join("")}</ul><div class="dim text-xs mt-1">This layer list is from general knowledge of the recording, not from measuring the audio. Listen to the song and adjust.</div></div>` : "") +
       `<div class="mt-3 text-[13px]"><b>Songs to listen to</b><ul class="pl-5 mt-1 list-disc space-y-0.5">${g.refs.map(r => `<li><b>${r[0]}</b> · ${r[1]}. ${r[2]}</li>`).join("")}</ul><div class="dim text-xs mt-1">Put one of these on next to your mix and compare by ear. These notes are from general knowledge of the songs, not from measuring them.</div></div>` +
       (n ? `<div class="mt-3 text-[13px]"><b>Does your mix follow this practice?</b><ul class="mt-1 space-y-0.5">${practice().map(x => `<li class="${x[0] ? "good" : "warn"}">${x[0] ? "✓ " + x[1] : "✗ " + x[2]}</li>`).join("")}</ul></div>` : "") +
       (n ? `<div class="mt-2 text-[13px]"><b>Crowd check</b> · ${n} track${n === 1 ? "" : "s"}` + (cl.length ? `<ul class="pl-5 mt-1 list-disc space-y-0.5">${cl.map(x => `<li>${x}</li>`).join("")}</ul>` : ` <span class="good">· nothing sits on top of anything else ✓</span>`) + "</div>" : "");
@@ -205,11 +234,13 @@
     if (!c) { d.innerHTML = `<b>No track selected</b><div class="dim text-[13px] mt-1">Tap a ball in the room, or a row in the table below.</div>`; return; }
     const row = (k, v) => `<div class="grid grid-cols-[92px_minmax(0,1fr)] gap-2 py-1.5 border-b border-line text-[13px]"><span class="dim">${k}</span><span>${v}</span></div>`;
     d.innerHTML = `<div class="row gap-2"><i class="inline-block w-3 h-3 rounded-full shrink-0" style="background:${CAT[c.t.c][1]}"></i><input id="mrName" aria-label="Track name" class="!p-1.5 font-semibold" value="${esc(c.name)}" onchange="mr_name(${c.l.id},this.value)"></div>
-      <div class="dim text-xs mt-1">${c.t.n} · ${CAT[c.t.c][0]}</div>
-      <div class="mt-2">${row("Volume", `<b>${lvTxt(c.lv)}</b> · ${dbTxt(c.dB)}${c.l.t === "leadVox" && c.n === 1 ? "" : " against the lead vocal"}`)}${row("Pan", c.wide ? `<b>Stereo, ${Math.round(c.wide * 100)}% wide</b> · ${Math.abs(c.pan) < .01 ? "leave the pan at 0" : panTxt(c.pan)}` : `<b>${panTxt(c.pan)}</b>`)}${row("High-pass", c.t.hp)}${row("EQ cut", c.t.cut)}${row("EQ boost", c.t.boost)}${row("Compressor", c.t.comp)}${row("Space", `${c.t.fx}${c.rev > .05 ? ` · reverb send about ${Math.round(-26 + c.rev * 18)} dB` : ""}`)}${row("Sits at", `around ${hz(c.t.f)} · ${c.z < .3 ? "front of the room" : c.z < .55 ? "middle of the room" : "back of the room"}`)}</div>
+      <div class="row gap-1 mt-1 text-xs dim">Instrument <select class="!w-auto !p-1 text-xs" aria-label="Instrument" onchange="mr_type(${c.l.id},this.value)">${Object.entries(T).map(([k, t]) => `<option value="${k}"${k === c.l.t ? " selected" : ""}>${t.n}</option>`).join("")}</select></div>
+      <div class="mt-2">${row("Volume", `<b>${lvTxt(c.lv)}</b> · ${dbTxt(c.dB)}${c.l.t === "leadVox" && c.n === 1 ? "" : " against the lead vocal"}`)}${row("Pan", c.wide ? `<b>Stereo, ${Math.round(c.wide * 100)}% wide</b> · ${Math.abs(c.pan) < .01 ? "leave the pan at 0" : panTxt(c.pan)}` : `<b>${panTxt(c.pan)}</b>`)}${row("High-pass", c.t.hp)}${row("EQ cut", c.t.cut)}${row("EQ boost", c.t.boost)}${row("Compressor", c.t.comp)}${row("Space", `${c.t.fx}${c.rev > .05 ? ` · reverb send about ${Math.round(-26 + c.rev * 18)} dB` : ""}`)}${row("Sits at", `around ${hz(Math.round(c.f / 10) * 10)} · ${c.z < .3 ? "front of the room" : c.z < .55 ? "middle of the room" : "back of the room"}`)}</div>
+      ${fileHtml(c)}
       ${groupHelp(c)}
       ${c.moved ? `<div class="take mt-2 text-[13px]"><b>You moved this track.</b> The style suggests ${dbTxt(c.sdB).replace(" (same as the lead)", "")} and ${panTxt(c.sPan).split(" · ")[0].toLowerCase()}. <button class="btn sm ml-1" onclick="mr_reset(${c.l.id})">Use suggested</button></div>` : ""}
       <div class="row justify-between mt-3"><button class="btn sm" onclick="mr_add('${c.l.t}')">Add another ${c.t.n.toLowerCase()}</button><button class="btn sm" onclick="mr_del(${c.l.id})">Remove</button></div>`;
+    drawWave(c);
   }
   function paintSheet() {
     if (!mr.C.length) { el("mrSheet").innerHTML = '<div class="dim text-[13px]">No tracks yet.</div>'; return; }
@@ -274,7 +305,7 @@
   cv.addEventListener("pointerup", () => { const d = dragP; dragP = null; if (d && d.ball && d.moved) { keep(); paint(); } });
   cv.addEventListener("pointercancel", () => { dragP = null; });
 
-  function paint() { compute(); el("mrGenre").value = st().g; paintAdd(); paintNotes(); paintDetail(); paintSheet(); draw();
+  function paint() { compute(); auBtns(); el("mrBm").value = st().bm && BM[st().bm] ? st().bm : ""; el("mrGenre").value = st().g; paintAdd(); paintNotes(); paintDetail(); paintSheet(); draw();
     el("mrLegend").innerHTML = Object.values(CAT).map(v => `<span class="row gap-1"><i class="inline-block w-2.5 h-2.5 rounded-full" style="background:${v[1]}"></i>${v[0]}</span>`).join("") + '<span>· big ball = low sound · soft glow = reverb · bar = stereo width</span>'; }
   window.mrShow = on => { if (!on) auStop(); mr.open = on; box.classList.toggle("hidden", !on); document.body.style.overflow = on ? "hidden" : ""; if (on) { paint(); requestAnimationFrame(draw); el("mrClose").focus(); } };
   addEventListener("resize", () => { if (mr.open) draw(); });
@@ -347,19 +378,16 @@
     mr.C.forEach(c => { const id = c.l.id; live.add(String(id)); let n = au.nodes[id];
       if (!n) { n = au.nodes[id] = { g: A.createGain(), p: A.createStereoPanner(), s: A.createGain() }; n.g.gain.value = 0; n.g.connect(n.p); n.p.connect(au.out); n.p.connect(n.s); n.s.connect(au.rev); }
       const mute = au.solo && mr.sel != null && id !== mr.sel, dB = au.flat ? 0 : c.dB;
-      n.g.gain.setTargetAtTime(mute ? 0 : Math.pow(10, (dB - 9) / 20), now, .03); n.p.pan.setTargetAtTime(au.flat ? 0 : clamp(c.pan, -1, 1), now, .03); n.s.gain.setTargetAtTime(au.flat ? 0 : c.rev * .5, now, .05); });
+      n.g.gain.setTargetAtTime(mute ? 0 : Math.pow(10, (dB - (FILES[id] ? 4 : 9)) / 20), now, .03); n.p.pan.setTargetAtTime(au.flat ? 0 : clamp(c.pan, -1, 1), now, .03); n.s.gain.setTargetAtTime(au.flat ? 0 : c.rev * .5, now, .05); });
     Object.keys(au.nodes).forEach(id => { if (!live.has(id)) { au.nodes[id].g.disconnect(); au.nodes[id].p.disconnect(); au.nodes[id].s.disconnect(); delete au.nodes[id]; } });
   }
-  function auTick() { const A = au.ac; while (au.next < A.currentTime + .25) { mr.C.forEach(c => { const n = au.nodes[c.l.id]; if (n) play(c, n.g, au.step, au.next); }); au.step = (au.step + 1) % 64; au.next += STEP; } }
-  function auBtns() { el("mrPlay").textContent = au.on ? "■ Stop sound" : "▶ Play sound"; el("mrPlay").classList.toggle("primary", !au.on); el("mrFlat").textContent = au.flat ? "Hear: before mixing" : "Hear: mixed"; el("mrFlat").classList.toggle("primary", au.flat); el("mrSolo").textContent = au.solo ? "Solo: on" : "Solo: off"; el("mrSolo").classList.toggle("primary", au.solo); }
-  function auStop() { if (!au.on) return; au.on = false; clearInterval(au.timer); const A = au.ac, n = au.out; n.gain.setTargetAtTime(0, A.currentTime, .03); setTimeout(() => { if (!au.on) A.suspend(); }, 300); auBtns(); }
+  function auTick() { const A = au.ac; if (au.src && au.src.length && A.currentTime > au.fileEnd - .05) fileStart(); while (au.next < A.currentTime + .25) { if (!au.src || !au.src.length) mr.C.forEach(c => { const n = au.nodes[c.l.id]; if (n) play(c, n.g, au.step, au.next); }); au.step = (au.step + 1) % 64; au.next += STEP; } }
+  function auBtns() { el("mrSrc").textContent = anyFiles() ? "Playing your uploaded sounds, level-matched. Tracks without a sound are silent." : "A demo band plays your tracks. Drag a ball and listen to it move."; el("mrPlay").textContent = au.on ? "■ Stop sound" : "▶ Play sound"; el("mrPlay").classList.toggle("primary", !au.on); el("mrFlat").textContent = au.flat ? "Hear: before mixing" : "Hear: mixed"; el("mrFlat").classList.toggle("primary", au.flat); el("mrSolo").textContent = au.solo ? "Solo: on" : "Solo: off"; el("mrSolo").classList.toggle("primary", au.solo); }
+  function auStop() { if (!au.on) return; au.on = false; fileStop(); clearInterval(au.timer); const A = au.ac, n = au.out; n.gain.setTargetAtTime(0, A.currentTime, .03); setTimeout(() => { if (!au.on) A.suspend(); }, 300); auBtns(); }
   function auStart() {
     if (!mr.C.length) { toast("Add some tracks first"); return; }
-    if (!au.ac) { const A = au.ac = new (window.AudioContext || window.webkitAudioContext)(); au.out = A.createGain(); const lim = A.createDynamicsCompressor(); lim.threshold.value = -6; lim.ratio.value = 12; lim.attack.value = .003; lim.release.value = .15; au.out.connect(lim); lim.connect(A.destination);
-      const nb = au.nz = A.createBuffer(1, A.sampleRate, A.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      const L = Math.floor(A.sampleRate * 2.2), ir = A.createBuffer(2, L, A.sampleRate); for (let c = 0; c < 2; c++) { const x = ir.getChannelData(c); for (let i = 0; i < L; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / L, 2.6); }
-      au.rev = A.createConvolver(); au.rev.buffer = ir; au.rev.connect(au.out); }
-    au.ac.resume(); au.on = true; au.out.gain.setTargetAtTime(.9, au.ac.currentTime, .03); au.step = 0; au.next = au.ac.currentTime + .08; auSync(); au.timer = setInterval(auTick, 60); auTick(); auBtns();
+    auInit();
+    au.ac.resume(); au.on = true; au.out.gain.setTargetAtTime(.9, au.ac.currentTime, .03); au.step = 0; au.next = au.ac.currentTime + .08; auSync(); fileStart(); au.timer = setInterval(auTick, 60); auTick(); auBtns();
     (function loop() { if (!au.on || !mr.open) return; draw(); requestAnimationFrame(loop); })();
   }
   el("mrPlay").onclick = () => (au.on ? auStop() : auStart());
@@ -367,4 +395,78 @@
   el("mrSolo").onclick = () => { au.solo = !au.solo; if (au.solo && mr.sel == null) toast("Tap a ball to hear it alone"); auBtns(); auSync(); };
   el("mrBig").onclick = () => { const on = el("mrStage").classList.toggle("mr-big"); el("mrBig").textContent = on ? "Exit full screen" : "Full screen"; draw(); requestAnimationFrame(draw); };
   window.mr_au = au;
+  /* ---------- your own sound files: decode, measure, keep in this browser, play in the room ---------- */
+  function aiff(ab) {
+    const v = new DataView(ab), id = o => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+    if (id(0) !== "FORM" || !/AIF[FC]/.test(id(8))) throw new Error("not aiff");
+    let o = 12, ch = 0, fr = 0, bits = 0, sr = 44100, comp = "NONE", so = -1;
+    while (o + 8 <= v.byteLength) { const k = id(o), n = v.getUint32(o + 4);
+      if (k === "COMM") { ch = v.getUint16(o + 8); fr = v.getUint32(o + 10); bits = v.getUint16(o + 14); const e = ((v.getUint8(o + 16) & 127) << 8 | v.getUint8(o + 17)) - 16383; sr = v.getUint32(o + 18) * Math.pow(2, e - 31); if (n > 18) comp = id(o + 26); }
+      else if (k === "SSND") so = o + 16 + v.getUint32(o + 8);
+      o += 8 + n + (n & 1); }
+    if (so < 0 || !ch) throw new Error("bad aiff"); const le = comp === "sowt", by = bits / 8; fr = Math.min(fr, Math.floor((v.byteLength - so) / (by * ch)));
+    const buf = au.ac.createBuffer(ch, fr, Math.round(sr)), D = []; for (let c = 0; c < ch; c++) D.push(buf.getChannelData(c));
+    for (let i = 0, p = so; i < fr; i++) for (let c = 0; c < ch; c++, p += by) D[c][i] = comp === "fl32" ? v.getFloat32(p) : by === 2 ? v.getInt16(p, le) / 32768 : by === 3 ? ((le ? (v.getInt8(p + 2) << 16 | v.getUint8(p + 1) << 8 | v.getUint8(p)) : (v.getInt8(p) << 16 | v.getUint8(p + 1) << 8 | v.getUint8(p + 2))) / 8388608) : by === 4 ? v.getInt32(p, le) / 2147483648 : v.getInt8(p) / 128;
+    return buf;
+  }
+  function fft(re, im) { const n = re.length; for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; } }
+    for (let len = 2; len <= n; len <<= 1) { const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a); for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let k = 0; k < len / 2; k++) { const x = i + k, y = x + len / 2, tr = re[y] * cr - im[y] * ci, ti = re[y] * ci + im[y] * cr; re[y] = re[x] - tr; im[y] = im[x] - ti; re[x] += tr; im[x] += ti; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } } } }
+  function measure(buf) {
+    const d = buf.getChannelData(0), d2 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null, N = d.length, sr = buf.sampleRate; let pk = 0;
+    const W = 240, wave = new Float32Array(W), blk = Math.max(1, Math.floor(N / W)), pw = [];
+    for (let w = 0; w < W; w++) { let m = 0, s = 0; for (let i = w * blk, e = Math.min(N, i + blk); i < e; i++) { const x = d2 ? (d[i] + d2[i]) / 2 : d[i], a = Math.abs(x); if (a > m) m = a; s += x * x; } wave[w] = m; if (m > pk) pk = m; pw.push(s / blk); }
+    const loud = pw.filter(x => x > 1e-7).sort((a, b) => b - a), act = loud.slice(0, Math.max(1, Math.ceil(loud.length * .6))), rms = Math.sqrt(act.reduce((a, b) => a + b, 0) / act.length || 1e-9);
+    const F = 2048, sp = new Float64Array(F / 2); let fr = 0; for (let k = 0; k < 48; k++) { const st0 = Math.floor((N - F) * (k + .5) / 48); if (st0 < 0) break; const re = new Float64Array(F), im = new Float64Array(F); let e = 0; for (let i = 0; i < F; i++) { re[i] = d[st0 + i] * (.5 - .5 * Math.cos(2 * Math.PI * i / F)); e += re[i] * re[i]; } if (e < 1e-4) continue; fft(re, im); for (let i = 1; i < F / 2; i++) sp[i] += re[i] * re[i] + im[i] * im[i]; fr++; }
+    let tot = 0, num = 0, cum = 0, lo = 0, mid = 0, hi = 0; for (let i = 1; i < F / 2; i++) { const f = i * sr / F; tot += sp[i]; num += sp[i] * Math.log(f); if (f < 250) lo += sp[i]; else if (f < 4000) mid += sp[i]; else hi += sp[i]; }
+    return { wave, pk: 20 * Math.log10(pk || 1e-6), rms: 20 * Math.log10(rms), cent: tot ? Math.exp(num / tot) : 0, lo: tot ? lo / tot : 0, mid: tot ? mid / tot : 0, hi: tot ? hi / tot : 0, dur: N / sr };
+  }
+  const idb = (mode, fn) => new Promise(res => { try { const rq = indexedDB.open("gigcoach-mix", 1); rq.onupgradeneeded = () => rq.result.createObjectStore("files"); rq.onerror = () => res(null); rq.onsuccess = () => { const tx = rq.result.transaction("files", mode), r = fn(tx.objectStore("files")); tx.oncomplete = () => res(r && r.result); tx.onerror = () => res(null); }; } catch (e) { res(null); } });
+  function auInit() { if (au.ac) return; const A = au.ac = new (window.AudioContext || window.webkitAudioContext)(); au.out = A.createGain(); const lim = A.createDynamicsCompressor(); lim.threshold.value = -6; lim.ratio.value = 12; lim.attack.value = .003; lim.release.value = .15; au.out.connect(lim); lim.connect(A.destination);
+    const nb = au.nz = A.createBuffer(1, A.sampleRate, A.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const L = Math.floor(A.sampleRate * 2.2), ir = A.createBuffer(2, L, A.sampleRate); for (let c = 0; c < 2; c++) { const x = ir.getChannelData(c); for (let i = 0; i < L; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / L, 2.6); }
+    au.rev = A.createConvolver(); au.rev.buffer = ir; au.rev.connect(au.out); }
+  async function decode(ab) { auInit(); try { return await au.ac.decodeAudioData(ab.slice(0)); } catch (e) { return aiff(ab); } }
+  async function attach(id, name, ab, store) { const buf = await decode(ab); FILES[id] = { name, buf, ...measure(buf) }; if (store) idb("readwrite", s => s.put({ name, ab }, id)); }
+  const dropFile = id => { if (FILES[id]) { delete FILES[id]; idb("readwrite", s => s.delete(id)); } };
+  const anyFiles = () => mr.C.some(c => FILES[c.l.id]);
+  const clean = s => s.replace(/\.[a-z0-9]+$/i, "").replace(/^[0-9a-f]{8}-/, "").replace(/[_-]+/g, " ").trim();
+  function guess(nm) { const s = nm.toLowerCase(), has = (...w) => w.some(x => s.includes(x));
+    if (has("vocal", "vox", "voice")) return has("harm", "back", "bgv") ? "harmVox" : has("double", "dbl") ? "dblVox" : "leadVox";
+    if (has("808")) return "s808"; if (has("bass", "sub")) return "bassGtr"; if (has("kick")) return "kick"; if (has("snare")) return "snare"; if (has("hat")) return "hat"; if (has("clap", "snap")) return "clap";
+    if (has("tabla")) return "tabla"; if (has("dhol")) return "dholak"; if (has("shaker", "tamb")) return "shaker"; if (has("beat", "drum")) return "drumLoop"; if (has("perc", "layers", "conga", "bongo")) return "percLoop";
+    if (has("guitar", "gtr", "uke")) return has("chord", "strum", "rhythm") ? "acStrum" : "acPick"; if (has("piano", "grand", "keys")) return "piano"; if (has("rhodes", "wurli")) return "ePiano"; if (has("harmonium")) return "harmonium"; if (has("organ")) return "organ";
+    if (has("string", "violin", "cello")) return "strings"; if (has("flute", "bansuri")) return "flute"; if (has("sitar", "sarod")) return "sitar"; if (has("pad", "foundation", "atmos")) return "pad"; if (has("lead", "synth")) return "synLead"; if (has("pluck", "arp")) return "pluck"; if (has("fx", "riser", "sweep")) return "fx";
+    if (has("audio")) return st().L.some(l => l.t === "leadVox") ? "percLoop" : "leadVox"; return "acPick"; }
+  async function addFiles(list, forId) { let ok = 0, bad = [];
+    for (const f of list) { try { const ab = await f.arrayBuffer(), nm = clean(f.name); let id = forId;
+        if (id == null) { const key = nm.toLowerCase(), hit = st().L.find(l => !FILES[l.id] && l.name && l.name.toLowerCase().startsWith(key)); id = hit ? hit.id : add(guess(nm), nm.slice(0, 40)); }
+        await attach(id, f.name, ab, true); ok++; mr.sel = id; } catch (e) { bad.push(f.name); } }
+    keep(); paint(); if (au.on) fileStart(); toast(bad.length ? `Could not read ${bad.join(", ")}. Try WAV, AIFF, MP3 or M4A.` : `${ok} sound${ok === 1 ? "" : "s"} added`); }
+  function fileStop() { (au.src || []).forEach(s => { try { s.stop(); } catch (e) {} }); au.src = []; }
+  function fileStart() { fileStop(); if (!au.on || !anyFiles()) return; auSync(); const A = au.ac, t0 = A.currentTime + .08; let D = 0;
+    mr.C.forEach(c => { const f = FILES[c.l.id], n = au.nodes[c.l.id]; if (!f || !n) return; const s = A.createBufferSource(), g = A.createGain(); s.buffer = f.buf; g.gain.value = Math.min(16, Math.pow(10, (-20 - f.rms) / 20)); s.connect(g); g.connect(n.g); s.start(t0); au.src.push(s); D = Math.max(D, f.dur); });
+    au.fileEnd = t0 + D; }
+  function drawWave(c) { const cv = el("mrWave"), f = FILES[c.l.id]; if (!cv || !f) return; const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect(); cv.width = r.width * dpr; cv.height = r.height * dpr; const g = cv.getContext("2d"), W = cv.width, H = cv.height, n = f.wave.length;
+    g.fillStyle = CAT[c.t.c][1]; for (let i = 0; i < n; i++) { const h = Math.max(1, f.wave[i] * H * .95); g.fillRect(i * W / n, (H - h) / 2, Math.max(1, W / n - 1), h); } }
+  function fileHtml(c) { const f = FILES[c.l.id], id = c.l.id, pick = `<label class="btn sm cursor-pointer">${f ? "Replace sound" : "Upload this track's sound"}<input type="file" accept="audio/*,.aif,.aiff,.wav,.mp3,.m4a" class="hidden" onchange="mr_file(${id},this.files)"></label>`;
+    if (!f) return `<div class="take mt-2 text-[13px]"><b>Your own sound</b><div class="dim text-xs my-1">Upload the audio file for this track to hear it in the room and see how it measures. The file stays in this browser.</div>${pick}</div>`;
+    const tips = [], typ = c.t.f, band = f.lo > .6 ? "mostly low (bass)" : f.hi > .35 ? "bright (lots of highs)" : f.lo > .3 ? "low and mid" : "mostly mid";
+    if (f.pk > -.3) tips.push('<span class="bad">Peaks touch 0 dB. It may be clipping: record or export it a little quieter.</span>'); else if (f.pk > -3) tips.push("Peaks are close to the top. Fine, but leave more room next time (aim for peaks around −6 dB).");
+    if (f.pk < -18) tips.push("This file is very quiet. Record closer or turn the input up, so there is less noise when you raise it.");
+    const tonal = !/drums|perc|bass|fx/.test(c.t.c);
+    if (!tonal) ; else if (f.cent > typ * 3 && f.cent > 800) tips.push(`It is brighter than a usual ${c.t.n.toLowerCase()}. If it sounds thin or harsh, try a gentle cut around ${hz(Math.round(f.cent / 100) * 100)}.`); else if (f.cent < typ / 5) tips.push(`It is darker than a usual ${c.t.n.toLowerCase()}. If it sounds dull, check the high-pass and try the boost in the EQ row above.`);
+    if (tonal && f.lo > .45 && typ > 300) tips.push("It carries a lot of low end for this instrument. Use the high-pass above so it does not fight the bass.");
+    return `<div class="take mt-2 text-[13px]"><b>Your own sound</b> <span class="dim text-xs">· ${esc(f.name)}</span><canvas id="mrWave" class="w-full h-12 mt-1"></canvas>
+      <div class="mt-1">Length ${f.dur.toFixed(1)} s · peak <b>${f.pk.toFixed(1)} dB</b> · average loudness <b>${f.rms.toFixed(1)} dB</b></div>
+      <div>Tone: <b>${band}</b>, centred around <b>${hz(Math.round(f.cent / 10) * 10)}</b> · low ${Math.round(f.lo * 100)}% · mid ${Math.round(f.mid * 100)}% · high ${Math.round(f.hi * 100)}%</div>
+      ${tips.length ? `<ul class="pl-5 mt-1 list-disc space-y-0.5">${tips.map(x => `<li>${x}</li>`).join("")}</ul>` : '<div class="good mt-1">Level and tone look normal for this instrument ✓</div>'}
+      <div class="row gap-2 mt-2">${pick}<button class="btn sm" onclick="mr_unfile(${id})">Remove sound</button></div></div>`; }
+  window.mr_file = (id, files) => { if (files && files.length) addFiles([files[0]], id); };
+  window.mr_unfile = id => { dropFile(id); paint(); if (au.on) fileStart(); };
+  window.mr_type = (id, t) => { const l = st().L.find(x => x.id === id); if (l && T[t]) { l.t = t; delete l.p; delete l.d; keep(); paint(); } };
+  el("mrUp").onchange = e => { if (e.target.files.length) addFiles([...e.target.files]); e.target.value = ""; };
+  (async () => { const keys = await idb("readonly", s => s.getAllKeys()); if (!keys || !keys.length) return; const have = () => new Set(st().L.map(l => l.id));
+    for (let k = 0; k < 40 && !S; k++) await new Promise(r => setTimeout(r, 250));
+    for (const id of keys) { if (!have().has(id)) { idb("readwrite", s => s.delete(id)); continue; } const v = await idb("readonly", s => s.get(id)); if (v) try { await attach(id, v.name, v.ab, false); } catch (e) {} }
+    if (mr.open) paint(); })();
 })();
